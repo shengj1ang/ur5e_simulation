@@ -19,8 +19,18 @@ Outputs, in <out>:
   figures/cl-timeseries.*  base disturbance over end-effector error
   figures/cl-paired.*      per-pair differences against the deployed controller
   figures/cl-conditions.*  RMS, P95, peak and orientation by condition
+  figures/cl-phase.*       tool error against the measured phase of the input
 
-Usage:  closed_loop_analysis.py <trials dir> [--out DIR]
+--baseline moves what everything is paired against. `deployed` is the right
+default - it is what ships, so it is the question "should this replace it?" -
+but the phase groups ask a different question, and it needs a different
+baseline. Whether removing the derivation's 12.5 ms lead helps the network is
+`learned_centred` against `learned`, and a difference of two differences
+against `deployed` would lose the pairing that makes either readable. Pairing
+is by (condition, repetition) whatever the baseline, so the same five
+back-to-back repetitions serve both.
+
+Usage:  closed_loop_analysis.py <trials dir> [--out DIR] [--baseline GROUP]
 """
 
 import argparse
@@ -35,11 +45,25 @@ import matplotlib.pyplot as plt   # noqa: E402
 import numpy as np                # noqa: E402
 
 BASELINE = "deployed"
-ORDER = ("none", "deployed", "aligned", "learned")
-COLOUR = {"none": "#8c8c8c", "deployed": "#d62728", "aligned": "#ff7f0e",
-          "learned": "#1f77b4"}
-LABEL = {"none": "no feedforward", "deployed": "deployed 20.61 Hz / 0.25",
-         "aligned": "deployed + refitted delay", "learned": "small network"}
+# The ceiling first, then what ships, then the variants, then the floor. Only
+# the groups a session actually ran are drawn or tabulated, so this list covers
+# the sessions before the phase groups existed as well.
+ORDER = ("truth", "none", "deployed", "deployed_lead", "aligned",
+         "learned", "learned_centred", "accel_ridge", "accel_mlp", "accel_timed")
+COLOUR = {"truth": "#2ca02c", "none": "#8c8c8c", "deployed": "#d62728",
+          "deployed_lead": "#e377c2", "aligned": "#ff7f0e",
+          "learned": "#1f77b4", "learned_centred": "#17becf",
+          "accel_ridge": "#9467bd", "accel_mlp": "#bc7b28", "accel_timed": "#007c71"}
+LABEL = {"truth": "measured base acceleration",
+         "none": "no feedforward",
+         "deployed": "deployed 20.61 Hz / 0.25",
+         "deployed_lead": "deployed, led 12.5 ms",
+         "aligned": "deployed + refitted delay",
+         "learned": "small network",
+         "learned_centred": "network, centred difference",
+         "accel_ridge": "direct acceleration, ridge residual",
+         "accel_mlp": "direct acceleration, MLP residual",
+         "accel_timed": "direct acceleration, time calibrated"}
 METRICS = (("position_rms_mm", "tool position RMS", "mm"),
            ("position_p95_mm", "tool position P95", "mm"),
            ("position_peak_mm", "tool position peak", "mm"),
@@ -112,6 +136,17 @@ def summarise(trials, out):
             row["base_velocity_rms_mean"] = float(base.mean())
             row["base_travel_mm_mean"] = float(np.mean(
                 [m["base_travel_mm"] for m in members]))
+            # What this group's feedforward input actually was, against the
+            # acceleration the base was really undergoing: amplitude ratio and
+            # phase, positive meaning the input led. Present only for single
+            # tones, and only for sessions recorded with the measurement.
+            for field in ("input_gain", "input_phase_deg"):
+                values = [m[field] for m in members
+                          if isinstance(m.get(field), float)]
+                row[field + "_mean"] = (
+                    float(np.mean(values)) if values else "")
+                row[field + "_spread"] = (
+                    float(np.max(values) - np.min(values)) if values else "")
             rows.append(row)
     write_rows(out / "trial-summary.csv", rows)
     return rows
@@ -169,6 +204,98 @@ def pair(trials, out):
             summary.append(row)
     write_rows(out / "paired-summary.csv", summary)
     return pairs, summary
+
+
+def plot_phase(summary, out):
+    """Tool error against the measured phase of each group's feedforward input.
+
+    The one figure the phase groups are for. Every group is a point: where its
+    published input sat in phase against the acceleration the base was really
+    undergoing, and how still the tool was while it ran. If the points fall on
+    a curve in phase, then what the input was computed from - a filtered
+    command, a network, a measurement - is not what decided the outcome, and
+    the two deliberately phase-shifted groups are there to make that readable
+    rather than inferred: `deployed_lead` is the shipped input moved onto the
+    network's phase, `learned_centred` is the network moved back off it.
+
+    The dashed line is the feedforward switched off, which is where a bad
+    enough input ends up.
+    """
+    rows = [r for r in summary if isinstance(r.get("input_phase_deg_mean"), float)]
+    if not rows:
+        return
+    conditions = sorted({r["condition"] for r in rows})
+    figure, axes = plt.subplots(1, len(conditions), squeeze=False,
+                                figsize=(5.8 * len(conditions), 4.8))
+    for axis, condition in zip(axes[0], conditions):
+        here = [r for r in rows if r["condition"] == condition]
+        off = [r for r in summary if r["condition"] == condition
+               and r["group"] == "none"]
+        if off:
+            axis.axhline(off[0]["position_rms_mm_mean"], color="#8c8c8c",
+                         linestyle="--", linewidth=1.1)
+            # On the left, because the groups with the most lead sit on the
+            # right and are the ones this line is being compared against.
+            axis.annotate("feedforward off, %.3f mm"
+                          % off[0]["position_rms_mm_mean"],
+                          xy=(0.02, off[0]["position_rms_mm_mean"]),
+                          xycoords=("axes fraction", "data"),
+                          ha="left", va="bottom", fontsize=7, color="#6b6b6b")
+        # Two of these points are meant to land on top of each other - that is
+        # the result - so the labels are placed alternately above and below in
+        # phase order rather than all above, where they would overprint exactly
+        # where the figure is making its point.
+        here = sorted(here, key=lambda r: r["input_phase_deg_mean"])
+        low_x = min(r["input_phase_deg_mean"] for r in here)
+        high_x = max(r["input_phase_deg_mean"] for r in here)
+        span = (high_x - low_x) or 1.0
+        for index, row in enumerate(here):
+            group = row["group"]
+            x = row["input_phase_deg_mean"]
+            y = row["position_rms_mm_mean"]
+            low = y - row["position_rms_mm_min"]
+            high = row["position_rms_mm_max"] - y
+            axis.errorbar([x], [y], yerr=[[low], [high]],
+                          xerr=[[row["input_phase_deg_spread"] / 2.0]] * 2,
+                          fmt="o", markersize=7, color=COLOUR[group],
+                          capsize=2, elinewidth=0.9)
+            above = index % 2 == 0
+            align = "center"
+            if (x - low_x) / span < 0.2:
+                align = "left"
+            elif (high_x - x) / span < 0.2:
+                align = "right"
+            axis.annotate(LABEL[group], xy=(x, y),
+                          xytext=(0, 11 if above else -13),
+                          textcoords="offset points", ha=align,
+                          va="bottom" if above else "top",
+                          fontsize=7.5, color=COLOUR[group])
+        axis.axvline(0.0, color="black", linewidth=0.8, alpha=0.5)
+        axis.set_title(condition, fontsize=9)
+        axis.set_xlabel("phase of the published input against the base's real\n"
+                        "acceleration, degrees (positive = the input leads)",
+                        fontsize=8)
+        axis.grid(alpha=0.25)
+        axis.set_xlim(low_x - 0.3 * span, high_x + 0.3 * span)
+        axis.margins(y=0.16)
+    axes[0][0].set_ylabel("tool position RMS while shaken, mm\n"
+                          "(mean of the repetitions, bars are their range)",
+                          fontsize=8)
+    figure.suptitle("When the input arrived, not what produced it", fontsize=10)
+    # The bars are honest and wide, and they are not what the claim rests on:
+    # the five repetitions differ from each other by more than the groups do,
+    # which is exactly why every group runs inside each repetition and is
+    # scored against its own partner there. Without this line the figure looks
+    # like five overlapping blurs rather than a resolved result.
+    figure.text(0.5, 0.012,
+                "Bars are the plain range over the five repetitions. The "
+                "repetitions differ from each other by more than the groups "
+                "do, so the comparison is paired\nwithin a repetition - every "
+                "group runs the same disturbance back to back - and those "
+                "paired differences are in paired-summary.csv.",
+                ha="center", fontsize=7, color="#555555")
+    figure.tight_layout(rect=(0, 0.075, 1, 0.94))
+    save(figure, out, "cl-phase")
 
 
 def save(figure, out, stem):
@@ -239,7 +366,7 @@ def plot_timeseries(root, trials, session, out, condition, repeat=0):
 
 
 def plot_paired(pairs, out):
-    """Every pair's difference against the deployed controller."""
+    """Every pair's difference against whichever group is the baseline."""
     conditions = sorted({p["condition"] for p in pairs})
     rivals = [g for g in ORDER if g != BASELINE
               and any(p["group"] == g for p in pairs)]
@@ -263,10 +390,10 @@ def plot_paired(pairs, out):
         axis.set_xticklabels([LABEL[g] for g in rivals], fontsize=7, rotation=12)
         axis.set_title(condition, fontsize=9)
         axis.grid(alpha=0.25, axis="y")
-    axes[0][0].set_ylabel("tool position RMS minus the deployed controller's  mm\n"
-                          "(below zero is better)", fontsize=8)
-    figure.suptitle("Every pair, against the controller that ships. One circle "
-                    "per repetition, the bar is their mean.", fontsize=9)
+    axes[0][0].set_ylabel("tool position RMS minus %s  mm\n"
+                          "(below zero is better)" % LABEL[BASELINE], fontsize=8)
+    figure.suptitle("Every pair, against %s. One circle per repetition, the "
+                    "bar is their mean." % LABEL[BASELINE], fontsize=9)
     figure.tight_layout(rect=(0, 0, 1, 0.93))
     save(figure, out, "cl-paired")
 
@@ -304,15 +431,21 @@ def plot_conditions(summary, out):
 
 
 def main():
+    global BASELINE
     parser = argparse.ArgumentParser()
     parser.add_argument("root")
     parser.add_argument("--out", default="")
+    parser.add_argument("--baseline", default="deployed", choices=list(ORDER),
+                        help="the group everything is paired against")
     args = parser.parse_args()
+    BASELINE = args.baseline
 
     root = Path(args.root)
     out = Path(args.out) if args.out else root / "analysis"
     (out / "figures").mkdir(parents=True, exist_ok=True)
     trials = read_rows(root / "trials.csv")
+    assert any(t["group"] == BASELINE for t in trials), (
+        "%s is not one of the groups in this session" % BASELINE)
     with (root / "session.json").open() as stream:
         session = json.load(stream)
     print("%d trials, %d conditions, groups %s"
@@ -346,11 +479,28 @@ def main():
                          if found else "%26s" % "-")
         print("    %-30s %s" % (LABEL[group], "".join(cells)))
 
-    print("\npaired against the deployed controller, position RMS:")
-    print("    %-16s %-28s %10s %10s %8s %9s"
+    # The point of the phase groups is that this table and the one above have
+    # to be read together: a group that lost with a 20-degree lead on its input
+    # has not been shown to be a bad predictor.
+    if any(isinstance(r.get("input_gain_mean"), float) for r in summary):
+        print("\nthe feedforward input each group actually published, against "
+              "the base's measured acceleration:")
+        print("    %-16s %-32s %22s %22s"
+              % ("condition", "group", "amplitude, mean (spread)",
+                 "phase, + = lead"))
+        for row in summary:
+            if not isinstance(row.get("input_gain_mean"), float):
+                continue
+            print("    %-16s %-32s %14.3f (%.3f) %12.1f deg (%.1f)"
+                  % (row["condition"], LABEL[row["group"]],
+                     row["input_gain_mean"], row["input_gain_spread"],
+                     row["input_phase_deg_mean"], row["input_phase_deg_spread"]))
+
+    print("\npaired against %s, position RMS:" % LABEL[BASELINE])
+    print("    %-16s %-32s %10s %10s %8s %9s"
           % ("condition", "group", "mean diff", "spread", "better", "resolved"))
     for row in paired:
-        print("    %-16s %-28s %+10.4f %10.4f %4d/%-3d %9s"
+        print("    %-16s %-32s %+10.4f %10.4f %4d/%-3d %9s"
               % (row["condition"], LABEL[row["group"]],
                  row["position_rms_mm_mean_difference"],
                  row["position_rms_mm_spread"],
@@ -361,6 +511,7 @@ def main():
         plot_timeseries(root, trials, session, out / "figures", condition)
     plot_paired(pairs, out / "figures")
     plot_conditions(summary, out / "figures")
+    plot_phase(summary, out / "figures")
     print("\nwritten to %s" % out)
     print("ALL DONE")
 

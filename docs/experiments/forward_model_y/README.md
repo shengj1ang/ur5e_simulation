@@ -4,12 +4,17 @@ Stage 1 of [docs/FORWARD_MODEL.zh-CN.md](../../FORWARD_MODEL.zh-CN.md): can a
 small model say where the gantry base will be a fraction of a second from now,
 and does it beat the explicit models already in the repository?
 
-Only the **Y axis** is here, and only **offline prediction**. X, Z, yaw,
-multi-axis excitation, the second arm pose, online adaptation and the
-closed-loop end-effector comparison are later stages. Nothing in this directory
-changes any control code or configuration: the bringup reads the deployed
-configuration files unchanged, and the only thing driven is the gantry velocity
-controller.
+Only the **Y axis** is here. Offline prediction is stage 1; the closed-loop
+end-effector comparison is stage 2, and stage 3 takes apart why it came out
+the way it did. X, Z, yaw, multi-axis excitation, training at a second arm
+pose and online adaptation are later stages.
+
+Nothing in this directory changes any control code or configuration: the
+bringups read the deployed configuration files unchanged, and the only things
+driven are the gantry velocity controller and the acceleration topic the
+inertial feedforward reads. `base_imu.xacro` is the one file that touches the
+robot description, and it does so by including the deployed one and appending
+a read-only plugin.
 
 ## The two questions, kept apart
 
@@ -171,6 +176,9 @@ millimetres and metres per second.
 
 ## Results
 
+The direct acceleration and history-only retraining results, plots and
+reproduction commands are in [the follow-up report](results/acceleration_v2/README.md).
+
 [`results/RESULTS.md`](results/RESULTS.md), with the tables as CSV and the
 figures as PNG and SVG beside it. The short version:
 
@@ -182,10 +190,15 @@ figures as PNG and SVG beside it. The short version:
   deployed second-order model's delay, by 2 ms, halves its position error.
 * Command-to-measurement timing jitter sets a 0.20 mm floor at 200 ms on any
   single run. Several differences in the tables are smaller than that.
-* **Closed loop, tool held in world**: the shipped second-order model is the
-  best input to the feedforward. The network gives up nearly the whole benefit
-  — at 5 Hz it lands within 1.3 % of not running the feedforward at all, 5/5
-  pairs, resolved. It is a zero-shot pose transfer, and that is part of why.
+* **Closed loop, tool held in world**: as first run, the network gave up
+  nearly the whole benefit of the feedforward. That turned out to be **the
+  phase of its input, not the model**: the acceleration handed over was
+  differenced forward, so it arrived 12.5 ms early. Give the *shipped* model
+  the same lead and it scores the same as the network to within 0.007 mm; take
+  the lead off the network and it recovers on 5 of 5 pairs at both frequencies.
+  Once corrected the network draws with the shipped model rather than beating
+  it. Feeding the compensation the base's measured acceleration beats both, by
+  about 10 % of tool RMS at 5 Hz.
 * [`results/video/forward_model_comparison.mp4`](results/video/forward_model_comparison.mp4),
   18 s: feedforward off against on, then the shipped model against the network.
 
@@ -232,3 +245,8 @@ the jitter into millimetres.
 | `train.py` | acceptance, the identification check, the window sweep, the fits |
 | `evaluate.py` | holdout error tables |
 | `plots.py` | the figures, as PNG and editable SVG |
+| `inference.py` | running a fitted model online, and the arithmetic that turns its prediction into an acceleration |
+| `closed_loop.launch`, `closed_loop.py`, `run_closed_loop.sh` | the paired end-effector trials |
+| `base_imu.xacro` | the deployed description plus a read-only source of the base's own acceleration, for the ceiling group |
+| `closed_loop_analysis.py` | pairing, the error tables and the closed-loop figures |
+| `video_*.{py,sh}` | the side-by-side recording |

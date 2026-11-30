@@ -24,6 +24,36 @@ Groups:
             inference.Predictor for how, and for why that is a derived quantity
             rather than something the network was trained to emit.
 
+Three groups exist to take the first run of this apart. It found `learned`
+giving up nearly the whole benefit of the feedforward, which a table of tool
+RMS cannot explain: the network's acceleration could be wrong in value, or it
+could be right and merely early, because the way it is derived estimates the
+acceleration 12.5 ms into the future rather than now - 22.5 degrees at 5 Hz.
+Those two possibilities call for opposite work, so they are separated here.
+
+  truth           Gazebo's own linear acceleration of the base, read out of the
+                  simulation rather than computed from anything. Not a
+                  predictor and not deployable; it is the ceiling, and it says
+                  how much of the feedforward's worth is reachable at all by
+                  getting this one number right. base_imu.xacro supplies it and
+                  the whole session runs with it loaded.
+  learned_centred the same network and the same weights, differenced about the
+                  present instant instead of ahead of it, so the lead is gone
+                  and nothing else about the model has changed.
+  deployed_lead   the shipped filter, deliberately given the same 12.5 ms lead
+                  the network's derivation has. This is the clean direction:
+                  `learned_centred` removes a lead from an input that is also
+                  inaccurate, while this adds one to an input already known to
+                  work, so what the lead alone costs is measured on it.
+
+`learned` against `learned_centred` and `deployed` against `deployed_lead` are
+the same question asked from both ends, and the two answers have to agree for
+either to mean much. The neighbouring experiment's sensor_gain_followup asked
+for exactly this comparison and could not make it: its best input was also its
+worst-phased one, at -14.2 degrees, and it recorded that "the causal effect of
+changing phase alone still needs a dedicated comparison". Note that lag is what
+it had, and lead is what the network has.
+
 Pairing. A trial is one whole run of one group on one condition. Repetitions
 cycle the group order, so a slow drift over the session cannot line up with one
 group. Everything is scored per trial and paired by (condition, repetition), so
@@ -58,6 +88,7 @@ from control_msgs.msg import FollowJointTrajectoryAction, FollowJointTrajectoryG
 from controller_manager_msgs.srv import LoadController, SwitchController
 from geometry_msgs.msg import PoseStamped, Vector3Stamped
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import Imu
 from std_msgs.msg import Float64MultiArray
 from tf.transformations import quaternion_matrix
 from trajectory_msgs.msg import JointTrajectoryPoint
@@ -65,6 +96,7 @@ from trajectory_msgs.msg import JointTrajectoryPoint
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dataset      # noqa: E402
 import profiles     # noqa: E402
+from acceleration_model import AccelerationModel   # noqa: E402
 from inference import Predictor   # noqa: E402
 
 ARM = "sim_cartesian_velocity_controller_sim"
@@ -87,7 +119,21 @@ RATE = profiles.RATE
 PRE_ROLL = 2.5          # the learned model needs its history window filled
 POST_ROLL = 3.0         # long enough to measure how long recovery takes
 SETTLE = 2.0
-GROUPS = ("none", "deployed", "aligned", "learned")
+GROUPS = ("none", "deployed", "aligned", "learned",
+          "truth", "learned_centred", "deployed_lead")
+ACCELERATION_GROUPS = ("accel_ridge", "accel_mlp", "accel_timed")
+# The lead the network's derived acceleration carries, in samples at RATE: the
+# forward difference over one 25 ms horizon estimates the mean acceleration
+# across it, which lands half a horizon ahead of now. `deployed_lead` is given
+# the same lead so that its cost is measured on an input that is otherwise
+# known to work.
+LEAD_SAMPLES = 2.5
+# The low pass on the measured acceleration, in hertz. Not tuned here: it is
+# what ../inertia_mapping_200hz/acceleration_sources.py used for the same
+# signal, and that configuration is the one its sensor_gain_followup measured
+# at a 33.3 % tool RMS reduction. Re-choosing it would make `truth` a different
+# input from the one that result is about.
+IMU_LOW_PASS_HZ = 35.0
 # The error bands and dwell that define "recovered", fixed in advance and
 # measured at all three rather than at one. Every waveform in the catalogue
 # ramps out over a second rather than stopping dead, so a loose band is already
@@ -130,6 +176,18 @@ def conditions():
                             peak=0.30, seen="in training"),
         "sweep_0.5_8hz": dict(family="chirp", duration=14.0, first=0.5,
                               last=8.0, peak=0.30, seen="held out"),
+    }
+
+
+def generalization_conditions():
+    """New Y-axis tests, selected explicitly so the reference suite stays fixed."""
+    return {
+        "holdout_2p5hz": dict(family="single", duration=8.0, frequency=2.5,
+                             peak=0.25, seen="held-out frequency"),
+        "holdout_6p5hz": dict(family="single", duration=8.0, frequency=6.5,
+                             peak=profiles.tone_velocity(6.5, 0.30), seen="held-out frequency"),
+        "holdout_reversal_075": dict(family="reversal", duration=9.0, half_period=0.75,
+                                    peak=0.30, seen="held-out reversal timing"),
     }
 
 
@@ -183,6 +241,70 @@ class BaseResponse:
         self.output_rate = (-stiffness * first + second) / determinant
         self.last_input = acceleration
         return self.output
+
+
+class BaseAcceleration:
+    """Gazebo's own linear acceleration of the base, along world Y.
+
+    Transcribed from ../inertia_mapping_200hz/acceleration_sources.py, whose
+    version of this was validated against a reference acceleration derived from
+    the base velocity phasor (amplitude ratio 0.974 at 8 Hz). The legacy
+    model-level plugin differentiates the link's world velocity and rotates the
+    result into the body frame before publishing, so the rotation is undone here
+    to get back to world, and the component the rig wants is taken from that.
+    `send` rotates it into base_link exactly as it does for every other group.
+
+    Rejecting a sample outright rather than holding the previous value matters:
+    a stale or malformed reading that is published anyway would be a group
+    quietly running on something other than what it claims.
+    """
+
+    def __init__(self, topic, frame, axis=AXIS, cutoff=IMU_LOW_PASS_HZ):
+        self.frame = frame
+        self.axis = axis
+        self.cutoff = cutoff
+        self.stamp = None
+        self.output = 0.0
+        self.accepted = 0
+        self.rejected = 0
+        # Kept for every trial, not only the ones that drive on it. Each group
+        # already records what it published; recording what the base was
+        # actually doing beside it turns "this group lost" into a measured
+        # amplitude and phase error of its input, which is the whole question
+        # here and is otherwise only inferable.
+        self.history = []
+        self.subscriber = rospy.Subscriber(topic, Imu, self._update,
+                                           queue_size=400, tcp_nodelay=True)
+
+    def _update(self, msg):
+        q = msg.orientation
+        orientation = (q.x, q.y, q.z, q.w)
+        reported = (msg.linear_acceleration.x, msg.linear_acceleration.y,
+                    msg.linear_acceleration.z)
+        if (msg.header.frame_id != self.frame
+                or not np.isfinite(orientation + reported).all()
+                or np.linalg.norm(orientation) < 0.5):
+            self.rejected += 1
+            return
+        stamp = msg.header.stamp
+        if self.stamp is not None and stamp <= self.stamp:
+            self.rejected += 1
+            return
+        world = quaternion_matrix(orientation)[:3, :3].T @ np.asarray(reported)
+        component = float(world[self.axis])
+        step = (stamp - self.stamp).to_sec() if self.stamp is not None else 0.0
+        if 0.0 < step <= 0.02:
+            self.output += -math.expm1(-2.0 * math.pi * self.cutoff * step) * (
+                component - self.output)
+        else:
+            self.output = component
+        self.stamp = stamp
+        self.accepted += 1
+        self.history.append((stamp.to_sec(), component, self.output))
+
+    @property
+    def value(self):
+        return self.output if self.accepted else None
 
 
 class Recorder:
@@ -268,6 +390,31 @@ def recovery_time(tip, reference, disturbance_end, limit):
     return None
 
 
+def phasor(time, value, frequency, begin, end):
+    """The complex amplitude of one tone in a signal, by least squares.
+
+    Used to say what each group's published input actually was, as an amplitude
+    ratio and a phase against the acceleration the base was really undergoing.
+    The lead in the network's derivation is a prediction - 12.5 ms, 22.5 degrees
+    at 5 Hz - and this measures it instead of assuming it held once the signal
+    had been through a ring buffer, a 200 Hz loop and a publisher.
+
+    Least squares rather than an FFT because the two signals are sampled on
+    different clocks at different rates and neither window is a whole number of
+    periods.
+    """
+    time = np.asarray(time, dtype=float)
+    value = np.asarray(value, dtype=float)
+    inside = (time >= begin) & (time <= end)
+    if inside.sum() < 20:
+        return None
+    turn = 2.0 * math.pi * frequency * time[inside]
+    design = np.column_stack([np.cos(turn), np.sin(turn),
+                              np.ones(inside.sum())])
+    coefficients, *_ = np.linalg.lstsq(design, value[inside], rcond=None)
+    return complex(coefficients[0], -coefficients[1])
+
+
 def write_rows(path, rows):
     if not rows:
         return
@@ -291,10 +438,12 @@ def write_trace(path, header, rows):
 class Trial:
     """Drives one group over one condition, and records what happened."""
 
-    def __init__(self, recorder, command_pub, acceleration_pub, fits, models_dir):
+    def __init__(self, recorder, command_pub, acceleration_pub, fits, models_dir,
+                 measured=None):
         self.recorder = recorder
         self.command = command_pub
         self.acceleration = acceleration_pub
+        self.measured = measured
         self.fits = fits
         self.predictors = {}
         self.models_dir = Path(models_dir) if models_dir else None
@@ -329,17 +478,36 @@ class Trial:
         commanded = np.gradient(velocity, t)
         filt = None
         predictor = None
-        if group == "deployed":
+        acceleration_model = None
+        centred = False
+        if group in ACCELERATION_GROUPS:
+            filt = BaseResponse(20.61, 0.25)
+            acceleration_model = AccelerationModel(self.models_dir / ("model_%s.json" % group))
+        elif group == "deployed":
             filt = BaseResponse(20.61, 0.25)
         elif group == "aligned":
             filt = BaseResponse(20.61, 0.25, self.fits["delay only"]["delay"])
-        elif group == "learned":
+        elif group == "deployed_lead":
+            # A negative delay is a lead, and the delay path below already
+            # interpolates the command at a fractional offset, so this needs no
+            # new mechanism: the filter is fed the command it will see 12.5 ms
+            # from now instead of the one it saw 12.5 ms ago.
+            filt = BaseResponse(20.61, 0.25, -LEAD_SAMPLES)
+        elif group in ("learned", "learned_centred"):
             predictor = self.predictor("mlp_narx")
+            centred = group == "learned_centred"
+        elif group == "truth":
+            assert self.measured is not None, (
+                "the truth group needs the base acceleration source; launch "
+                "with base_imu:=true")
+            assert self.measured.value is not None, (
+                "no sample has arrived on the base acceleration topic yet")
 
         def ahead(seconds, now):
             return float(np.interp(now + seconds, t, velocity, left=0.0, right=0.0))
 
         first_base, first_tip = len(self.recorder.base), len(self.recorder.tip)
+        first_measured = len(self.measured.history) if self.measured else 0
         published = []
         start = rospy.Time.now()
         # Start every trial at the same phase inside the 40 ms frame that the
@@ -382,6 +550,8 @@ class Trial:
 
             if group == "none":
                 out = None
+            elif group == "truth":
+                out = self.measured.value
             elif filt is not None:
                 # The delayed filter is fed the command it would have seen that
                 # much earlier, which is what a transport delay is.
@@ -391,6 +561,18 @@ class Trial:
                     shifted = (float(np.interp(when, t, commanded))
                                if 0.0 <= when <= t[-1] else 0.0)
                 out = filt(shifted, step)
+                if acceleration_model is not None:
+                    # Read position/twist from the same timestamped callback row.
+                    # On a stale sample, publish the physical estimate immediately.
+                    observation = self.recorder.base[-1]
+                    age = stamp.to_sec() - observation[0]
+                    if -1e-8 <= age <= 2 * step + 1e-8:
+                        out = acceleration_model.step(out, value, observation[4], stamp.to_sec())
+                    else:
+                        acceleration_model.samples = 0
+                        acceleration_model.outputs.clear()
+            elif centred:
+                out = predictor.acceleration_centred(lambda s: ahead(s, elapsed))
             else:
                 out = predictor.acceleration(lambda s: ahead(s, elapsed),
                                              self.recorder.base_velocity)
@@ -409,10 +591,15 @@ class Trial:
         write_trace(directory / "ee.csv",
                     ["t", "x", "y", "z", "qx", "qy", "qz", "qw"], tip)
         write_trace(directory / "published.csv", ["t", "ay"], published)
+        measured = (self.measured.history[first_measured:]
+                    if self.measured else [])
+        if measured:
+            write_trace(directory / "measured.csv", ["t", "ay_raw", "ay"],
+                        measured)
         return dict(start=start.to_sec(),
                     disturbance_begin=start.to_sec() + PRE_ROLL,
                     disturbance_end=start.to_sec() + PRE_ROLL + t[-1],
-                    base=base, tip=tip, published=published)
+                    base=base, tip=tip, published=published, measured=measured)
 
 
 def start_controllers(hold, pose):
@@ -491,9 +678,14 @@ def main():
     (out / "trials").mkdir(parents=True, exist_ok=True)
     catalogue = conditions()
     if args.conditions:
+        catalogue.update(generalization_conditions())
+        requested = args.conditions.split(",")
+        unknown = set(requested).difference(catalogue)
+        if unknown:
+            parser.error("unknown conditions: " + ", ".join(sorted(unknown)))
         catalogue = {k: v for k, v in catalogue.items()
-                     if k in args.conditions.split(",")}
-    groups = [g for g in args.groups.split(",") if g in GROUPS]
+                     if k in requested}
+    groups = [g for g in args.groups.split(",") if g in GROUPS + ACCELERATION_GROUPS]
     assert catalogue and groups, "nothing to run"
 
     with (Path(args.models) / "second-order-fits.json").open() as stream:
@@ -506,6 +698,15 @@ def main():
         "the inertial feedforward must be enabled; the groups vary its input"
 
     recorder = Recorder()
+    # Present whenever the session was launched with the acceleration source,
+    # whether or not `truth` is one of the groups, so that every trial records
+    # what the base was doing next to what its group published.
+    measured = None
+    if rospy.get_param("/forward_model_base_imu", False):
+        measured = BaseAcceleration("/forward_model/base_imu", "plate")
+    assert measured is not None or "truth" not in groups, (
+        "the truth group needs base_imu:=true on the bringup; "
+        "UR5E_FM_BASE_IMU=1 run_closed_loop.sh ... does that")
     hold = rospy.Publisher("/now_equilibrium", PoseStamped, queue_size=1, latch=True)
     command = rospy.Publisher("/%s/command" % GANTRY, Float64MultiArray,
                               queue_size=1, tcp_nodelay=True)
@@ -539,7 +740,18 @@ def main():
         rospy.sleep(0.05)
     assert command.get_num_connections(), "nobody is listening to the gantry command"
 
-    trial = Trial(recorder, command, acceleration, fits, args.models)
+    if measured is not None:
+        deadline = rospy.Time.now() + rospy.Duration(60)
+        while measured.value is None and rospy.Time.now() < deadline:
+            rospy.sleep(0.2)
+        assert measured.value is not None, (
+            "nothing arrived on /forward_model/base_imu; the description was "
+            "launched with base_imu:=true but the plugin is not publishing")
+        rospy.loginfo("base acceleration source live: %d samples, %d rejected",
+                      measured.accepted, measured.rejected)
+
+    trial = Trial(recorder, command, acceleration, fits, args.models,
+                  measured=measured)
     reference = np.array(recorder.tip[-1][1:], dtype=float)
     rospy.loginfo("world target at %s", np.round(reference[:3], 4))
 
@@ -582,8 +794,29 @@ def main():
                           & (base[:, 0] <= result["disturbance_end"]))
                 published = np.asarray(result["published"], dtype=float)
 
+                # What this group's input actually was, against the base's real
+                # acceleration, on this trial. Only defined for a single tone,
+                # and skipped for `none`, which publishes nothing.
+                input_gain, input_phase = "", ""
+                tone = condition.get("frequency")
+                if tone and len(published) and len(result["measured"]):
+                    truth_trace = np.asarray(result["measured"], dtype=float)
+                    span = (result["disturbance_begin"] + 1.0,
+                            result["disturbance_end"] - 1.0)
+                    reference_tone = phasor(truth_trace[:, 0], truth_trace[:, 2],
+                                            tone, *span)
+                    published_tone = phasor(published[:, 0], published[:, 1],
+                                            tone, *span)
+                    if reference_tone and published_tone and abs(reference_tone):
+                        ratio = published_tone / reference_tone
+                        input_gain = float(abs(ratio))
+                        input_phase = float(math.degrees(np.angle(ratio)))
+
                 row = dict(trial=label, condition=name, group=group, repeat=repeat,
+                           input_gain=input_gain, input_phase_deg=input_phase,
                            seen=condition["seen"], phase_slot_ms=slot,
+                           disturbance_begin=result["disturbance_begin"],
+                           disturbance_end=result["disturbance_end"],
                            start_offset_mm=offset,
                            base_travel_mm=float(1000 * (base[window, 2].max()
                                                         - base[window, 2].min())),
@@ -596,14 +829,16 @@ def main():
                            **recoveries, **(during or {}))
                 rows.append(row)
                 done += 1
-                rospy.loginfo("[%d/%d] %-34s tip RMS %7.3f mm  peak %7.3f  "
-                              "rot RMS %6.3f deg  recovery(0.2mm) %s  base RMS %.4f",
-                              done, total, label,
+                rospy.loginfo("[%d/%d] %-40s tip RMS %7.3f mm  peak %7.3f  "
+                              "rot RMS %6.3f deg  recovery(0.2mm) %s  "
+                              "input %s", done, total, label,
                               row.get("position_rms_mm", float("nan")),
                               row.get("position_peak_mm", float("nan")),
                               row.get("orientation_rms_deg", float("nan")),
                               "%.2f s" % after if after is not None else "never",
-                              row["base_velocity_rms"])
+                              "gain %.3f phase %+6.1f deg"
+                              % (input_gain, input_phase)
+                              if input_gain != "" else "not published")
                 write_rows(out / "trials.csv", rows)
                 recentre(trial, recorder)
 
@@ -613,6 +848,11 @@ def main():
                                    for k, v in catalogue.items()},
                        pose=args.pose, rate_hz=RATE,
                        max_update_rate=args.max_update_rate,
+                       base_imu=measured is not None,
+                       base_imu_low_pass_hz=IMU_LOW_PASS_HZ,
+                       base_imu_samples=measured.accepted if measured else 0,
+                       base_imu_rejected=measured.rejected if measured else 0,
+                       lead_samples=LEAD_SAMPLES,
                        pre_roll_s=PRE_ROLL, post_roll_s=POST_ROLL,
                        recovery_bands_mm=list(RECOVERY_BANDS_MM),
                        recovery_dwell_s=RECOVERY_DWELL,

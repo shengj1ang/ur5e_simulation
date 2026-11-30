@@ -1,0 +1,88 @@
+{
+  "base_imu": true,
+  "base_imu_low_pass_hz": 35.0,
+  "base_imu_rejected": 0,
+  "base_imu_samples": 109562,
+  "conditions": {
+    "sweep_0.5_8hz": {
+      "duration": 14.0,
+      "family": "chirp",
+      "first": 0.5,
+      "last": 8.0,
+      "peak": 0.3,
+      "seen": "held out"
+    },
+    "tone_5hz": {
+      "duration": 8.0,
+      "family": "single",
+      "frequency": 5.0,
+      "peak": 0.1273,
+      "seen": "in training"
+    }
+  },
+  "groups": [
+    "deployed",
+    "learned_centred",
+    "accel_ridge"
+  ],
+  "lead_samples": 2.5,
+  "max_update_rate": 0.0,
+  "pose": "1st_reco_start",
+  "post_roll_s": 3.0,
+  "pre_roll_s": 2.5,
+  "rate_hz": 200.0,
+  "recovery_bands_mm": [
+    1.0,
+    0.2,
+    0.1
+  ],
+  "recovery_dwell_s": 0.5,
+  "repeats": 5,
+  "second_order_fits": {
+    "all four": {
+      "damping": 0.2910302736823216,
+      "delay": -0.6671694879961796,
+      "delay_ms": -3.3358474399808977,
+      "delay_samples": -0.6671694879961796,
+      "deployed_velocity_rmse": 0.0029355579837898973,
+      "free": [
+        "gain",
+        "frequency",
+        "damping",
+        "delay"
+      ],
+      "frequency": 18.70969249359289,
+      "frequency_hz": 18.70969249359289,
+      "gain": 0.9999578222474412,
+      "iterations": 252,
+      "success": true,
+      "velocity_rmse": 0.0017957661854870258
+    },
+    "delay only": {
+      "damping": 0.25,
+      "delay": -0.4225000000000003,
+      "delay_ms": -2.1125000000000016,
+      "delay_samples": -0.4225000000000003,
+      "deployed_velocity_rmse": 0.0029355579837898973,
+      "free": [
+        "delay"
+      ],
+      "frequency": 20.61,
+      "frequency_hz": 20.61,
+      "gain": 1.0,
+      "iterations": 22,
+      "success": true,
+      "velocity_rmse": 0.0018431751152453754
+    }
+  },
+  "trials": 30,
+  "world_target": [
+    -0.5807662763348335,
+    0.1339060678700412,
+    1.6573255020670004,
+    -0.00040282257465085484,
+    0.7308190794210702,
+    -0.0010565763652037692,
+    0.682570285417185
+  ]
+}

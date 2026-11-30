@@ -10,10 +10,16 @@
      Everything is the deployed configuration, unmodified. The only thing the
      trial driver varies between groups is what it publishes on
      /gantry/base_linear_acceleration - the compensation interface, its gains
-     and its alignment threshold are the same in every group. -->
+     and its alignment threshold are the same in every group.
+
+     base_imu:=true swaps the description for base_imu.xacro, which is the same
+     file with a read-only acceleration source appended, for the `truth` group.
+     It is a property of the whole session, never of one group: every group in
+     a session runs under whichever description was launched. -->
 <launch>
   <arg name="base_pose_update_rate" default="200.0"/>
   <arg name="gui" default="false"/>
+  <arg name="base_imu" default="false"/>
 
   <include file="$(find gazebo_ros)/launch/empty_world.launch">
     <arg name="world_name" value="$(find sim_gazebo)/world/one_brick.world"/>
@@ -22,9 +28,12 @@
     <arg name="use_sim_time" value="true"/>
   </include>
 
-  <param name="robot_description"
+  <param name="robot_description" unless="$(arg base_imu)"
          command="$(find xacro)/xacro '$(find sim_description)/urdf/xacro/main.xacro' base_pose_update_rate:=$(arg base_pose_update_rate)"/>
+  <param name="robot_description" if="$(arg base_imu)"
+         command="$(find xacro)/xacro '$(dirname)/base_imu.xacro' base_pose_update_rate:=$(arg base_pose_update_rate)"/>
   <param name="forward_model_base_rate" type="double" value="$(arg base_pose_update_rate)"/>
+  <param name="forward_model_base_imu" type="bool" value="$(arg base_imu)"/>
   <rosparam file="$(find sim_bringup)/config/gazebo_joint_pid_gains.yaml" command="load"/>
   <rosparam file="$(find sim_bringup)/config/gantry_velocity_controller.yaml" command="load"/>
 

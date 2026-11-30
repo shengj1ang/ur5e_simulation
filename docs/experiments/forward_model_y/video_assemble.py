@@ -25,6 +25,7 @@ Usage:  video_assemble.py <session dir> <left group> <right group> [--out FILE]
 import argparse
 import csv
 import glob
+import json
 import os
 from pathlib import Path
 import re
@@ -41,7 +42,7 @@ LENGTH = 9.0        # seconds of clip
 
 def trace(path):
     rows = list(csv.DictReader(open(path)))
-    t = np.array([int(r["%time"]) for r in rows], float) / 1e9
+    t = np.array([int(r.get("field.header.stamp") or r["%time"]) for r in rows], float) / 1e9
     xyz = np.array([[float(r["field.pose.pose.position.%s" % a]) for a in "xyz"]
                     for r in rows])
     return t, xyz
@@ -102,6 +103,31 @@ def window(root, group, bounds, reference, axis):
     return start, 1000.0 * float(np.sqrt((distance ** 2).mean()))
 
 
+def recorded_windows(root, condition):
+    """Use driver timestamps for new sessions, including the full sweep."""
+    with (root / "segments.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    if not rows or "disturbance_begin" not in rows[0]:
+        raise ValueError("this recording has no driver timestamps")
+    first = min(float(row["disturbance_begin"]) for row in rows)
+    selected = [row for row in rows if row["condition"] == condition]
+    windows = {row["group"]: (float(row["disturbance_begin"]), float(row["disturbance_end"]))
+               for row in selected}
+    if not windows or len(windows) != len(selected):
+        raise ValueError("expected one take per model for %s" % condition)
+    return windows, first
+
+
+def recorded_rms(root, interval, reference):
+    start, stop = interval
+    time, tool = trace(root / "ee.csv")
+    score = (time >= start + 1.0) & (time <= stop - 1.0)
+    if np.count_nonzero(score) < 5:
+        raise ValueError("not enough end-effector samples inside the recorded segment")
+    distance = tool[score] - reference
+    return float(1000 * np.sqrt(np.mean(np.sum(distance**2, axis=1))))
+
+
 def frames(root, camera):
     """The frame name pattern and the highest frame number actually on disk."""
     files = sorted(glob.glob(str(Path(root) / "frames" / camera / "*.jpg")))
@@ -130,6 +156,8 @@ def main():
     parser.add_argument("right")
     parser.add_argument("--out", default="")
     parser.add_argument("--camera", default="macro")
+    parser.add_argument("--condition", help="select a pair by disturbance in a timed recording")
+    parser.add_argument("--close-up-inset", action="store_true", help="show the wide camera with a close-up inset")
     parser.add_argument("--axis", type=int, default=1)
     parser.add_argument("--header", action="append", default=[])
     parser.add_argument("--left-title", action="append", default=[])
@@ -137,16 +165,24 @@ def main():
     args = parser.parse_args()
 
     root = Path(args.root)
-    bounds = segments(root)
+    if args.condition:
+        bounds, first = recorded_windows(root, args.condition)
+    else:
+        bounds = segments(root)
+        first = min(v[0] for v in bounds.values())
     for name in (args.left, args.right):
         assert name in bounds, "%s is not in this session (%s)" % (
             name, ", ".join(bounds))
-    reference = reference_pose(root, min(v[0] for v in bounds.values()))
+    reference = reference_pose(root, first)
     spawn = spawn_time(root)
 
     sides = {}
     for name in (args.left, args.right):
-        start, rms = window(root, name, bounds[name], reference, args.axis)
+        if args.condition:
+            start = bounds[name][0]
+            rms = recorded_rms(root, bounds[name], reference)
+        else:
+            start, rms = window(root, name, bounds[name], reference, args.axis)
         sides[name] = dict(
             start=max(int(round((start - LEAD - spawn) * FPS)), 0), rms=rms)
 
@@ -163,41 +199,50 @@ def main():
     # silently drops the whole line.
     text = ("fontfile=%s:fontcolor=white:fontsize=25:line_spacing=8:"
             "expansion=none:x=(w-text_w)/2:y=14" % FONT)
-    graph = (
-        "[0:v]scale=960:540,pad=960:620:0:80:color=0x111111,"
+    if args.close_up_inset:
+        views = ("[0:v]crop=iw*0.72:ih*0.72,scale=384:216,pad=388:220:2:2:color=0xd0d7e1[lc];"
+                 "[1:v]crop=iw*0.72:ih*0.72,scale=384:216,pad=388:220:2:2:color=0xd0d7e1[rc];"
+                 "[2:v]scale=960:540[lw];[3:v]scale=960:540[rw];"
+                 "[lw][lc]overlay=14:H-h-14:shortest=1[leftview];"
+                 "[rw][rc]overlay=14:H-h-14:shortest=1[rightview];")
+        left, right = "[leftview]", "[rightview]"
+    else:
+        views = ""
+        left, right = "[0:v]scale=960:540,", "[1:v]scale=960:540,"
+    graph = views + (
+        "%spad=960:620:0:80:color=0x111111,"
         "drawtext=%s:textfile=%s[l];"
-        "[1:v]scale=960:540,pad=960:620:0:80:color=0x111111,"
+        "%spad=960:620:0:80:color=0x111111,"
         "drawtext=%s:textfile=%s[r];"
         "[l][r]hstack=inputs=2,pad=1920:724:0:104:color=0x111111,"
         "drawtext=fontfile=%s:fontcolor=0xffd080:fontsize=23:"
         "expansion=none:x=(w-text_w)/2:y=16:line_spacing=6:textfile=%s[v]"
-        % (text, labels["left"], text, labels["right"], FONT, labels["head"]))
+        % (left, text, labels["left"], right, text, labels["right"], FONT, labels["head"]))
 
     output = Path(args.out or (root / ("%s_vs_%s.mp4" % (args.left, args.right))))
-    source, last = frames(root, args.camera)
     # ffmpeg stops at the first missing frame and writes a short clip without
     # complaining. A group whose footage was never rendered would then appear
     # as a second of video next to a full one, which looks like a result.
-    needed = int(LENGTH * FPS)
-    for name in (args.left, args.right):
-        have = last - sides[name]["start"] + 1
-        assert have >= needed, (
-            "%s needs frames %d-%d but the recording stops at %d: only %.1f s "
-            "of its %.1f s is on disk. The camera fell behind - shorten the "
-            "session or lower max_update_rate - rather than cutting it short."
-            % (name, sides[name]["start"], sides[name]["start"] + needed - 1,
-               last, have / FPS, LENGTH))
-    command = [
-        "ffmpeg", "-y", "-loglevel", "error",
-        "-framerate", str(FPS), "-start_number", str(sides[args.left]["start"]),
-        "-i", source,
-        "-framerate", str(FPS), "-start_number", str(sides[args.right]["start"]),
-        "-i", source,
-        "-filter_complex", graph, "-map", "[v]",
-        "-frames:v", str(int(LENGTH * FPS)), "-c:v", "libx264", "-preset", "slow",
-        "-crf", "20", "-pix_fmt", "yuv420p", str(output),
-    ]
+    length = min(bounds[name][1] - bounds[name][0] for name in sides) + LEAD + 0.3 if args.condition else LENGTH
+    needed = int(round(length * FPS))
+    cameras = (args.camera, "wide") if args.close_up_inset else (args.camera,)
+    command = ["ffmpeg", "-y", "-loglevel", "error", "-filter_complex_threads", "1"]
+    for camera in cameras:
+        source, last = frames(root, camera)
+        for name in (args.left, args.right):
+            start = sides[name]["start"]
+            have = last - start + 1
+            if have < needed:
+                raise ValueError(f"{camera}/{name} needs {needed} frames from {start}; only {have} are on disk")
+            command += ["-framerate", str(FPS), "-start_number", str(start), "-i", source]
+    command += ["-filter_complex", graph, "-map", "[v]", "-frames:v", str(needed),
+                "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", str(output)]
     subprocess.run(command, check=True)
+    probe = subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(output)])
+    encoded = int(json.loads(probe)["streams"][0]["nb_frames"])
+    if encoded != needed:
+        raise ValueError(f"encoded {encoded} of {needed} expected video frames")
     print("left  %-10s RMS %.3f mm from frame %d" %
           (args.left, sides[args.left]["rms"], sides[args.left]["start"]))
     print("right %-10s RMS %.3f mm from frame %d" %

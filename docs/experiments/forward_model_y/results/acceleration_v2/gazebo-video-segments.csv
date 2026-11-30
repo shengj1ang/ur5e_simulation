@@ -1,0 +1,5 @@
+group,start_sim,end_sim,condition,disturbance_begin,disturbance_end
+deployed,238.561000,252.566000,tone_5hz,241.308000,249.308000
+accel_timed,253.488000,267.520000,tone_5hz,256.268000,264.268000
+deployed,268.519000,288.491000,sweep_0.5_8hz,271.308000,285.308000
+accel_timed,289.384000,309.383000,sweep_0.5_8hz,292.148000,306.148000

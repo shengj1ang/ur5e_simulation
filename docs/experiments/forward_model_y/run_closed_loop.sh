@@ -28,8 +28,15 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# UR5E_FM_BASE_IMU=1 adds the read-only base acceleration source to the
+# description, which the `truth` group needs. It is a session-wide choice: the
+# plugin is loaded for every group so it cannot favour one of them.
+imu=false
+[[ "${UR5E_FM_BASE_IMU:-0}" == "1" ]] && imu=true
+
 setsid roslaunch "$here/closed_loop.launch" \
     base_pose_update_rate:="${UR5E_FM_BASE_RATE:-200.0}" \
+    base_imu:="$imu" \
     >"$out/launch.log" 2>&1 &
 groups+=("$!")
 

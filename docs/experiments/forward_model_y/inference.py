@@ -32,6 +32,23 @@ than not. It is a derived quantity and not what the network was trained to
 output: a head trained on acceleration directly is the obvious next refinement,
 and would need a stated filter for the labels, since differentiating the
 measured velocity raises its noise by 1/dt.
+
+That lead was an assumption, and `acceleration_centred` is here to test it.
+A 12.5 ms lead is 22.5 degrees at 5 Hz, which is large next to the whole
+feedforward's worth, and the closed-loop comparison found the network giving up
+nearly all of that benefit - so whether the estimate is wrong in value or
+merely early is a question the error tables cannot answer. Differencing the
+same prediction against the measurement from one horizon *ago* instead of now
+straddles the present instant, so the estimate lands on it:
+
+    a = (predicted v at +h - measured v at -h) / 2h
+
+Same model, same file, same weights; only the arithmetic differs. Running both
+as separate groups in one session makes the lead the single thing that changes
+between them. The averaging window also attenuates: over 2h = 50 ms a 5 Hz tone
+loses 10 %, against 2.5 % over the 25 ms of the forward difference, so the
+centred variant is not a pure phase shift and the gain difference is reported
+with it.
 """
 
 import json
@@ -146,6 +163,24 @@ class Predictor:
         slot = self.state["horizons"].index(self.horizon)
         predicted_velocity = outputs[2 * slot + 1]
         value = (predicted_velocity - measured_velocity) / self.horizon_s
+        return float(value) if np.isfinite(value) else None
+
+    def acceleration_centred(self, future):
+        """The same prediction, differenced about now instead of ahead of it.
+
+        `acceleration` pairs the prediction at +h with the measurement at 0 and
+        so estimates the acceleration at +h/2. This pairs it with the
+        measurement at -h, which is one tap back in the same ring buffer the
+        features come from, and estimates it at 0. The module docstring says why
+        that difference is worth a group of its own.
+        """
+        if not self.features.ready:
+            return None
+        outputs = self.model(self.features.row(future))
+        slot = self.state["horizons"].index(self.horizon)
+        predicted_velocity = outputs[2 * slot + 1]
+        past_velocity = self.features.vy[self.horizon]
+        value = (predicted_velocity - past_velocity) / (2.0 * self.horizon_s)
         return float(value) if np.isfinite(value) else None
 
     def velocity(self, future):

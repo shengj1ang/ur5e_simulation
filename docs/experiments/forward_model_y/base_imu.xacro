@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<!-- The deployed robot description, plus a read-only source of the base's own
+     linear acceleration.
+
+     Why this exists. The groups in closed_loop.py differ only in what they
+     publish on /gantry/base_linear_acceleration, and every one of them so far
+     computes that number: `deployed` filters the command, `learned` differences
+     the network's velocity prediction. Neither is a measurement of what the
+     base is actually doing, so a group that loses cannot be told apart from an
+     input that is merely mis-scaled or mis-timed. This adds the quantity
+     itself, taken from inside Gazebo, as the upper bound any predictor is
+     trying to reach.
+
+     Nothing in the deployed description is edited: main.xacro is included
+     unchanged and the plugin is appended. The plugin only reads link state - it
+     adds no mass, no joint and no constraint - and the whole session runs with
+     it loaded whichever group is driving, so it cannot land on one group only.
+
+     It is the model-level libgazebo_ros_imu on `plate` at 200 Hz with the noise
+     off, the same configuration that ../inertia_mapping_200hz/base_imu.xacro
+     used; that experiment's sensor_gain_followup measured this input to be the
+     best of the three it compared (33.3 % tool RMS reduction against the
+     feedforward off, where the commanded model managed 21.0 %). The native
+     `imu` sensor type is deliberately not used: that experiment records the
+     simulation clock stalling at startup when it was added.
+
+     `plate` rather than `base_link` because it is the link the gantry joints
+     actually drive; the two are joined rigidly with parallel axes, and
+     main.xacro's existing IMU plugins both sit on `ee_link`, which is the far
+     end of the arm and not the base at all. -->
+<robot name="sim" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="$(find sim_description)/urdf/xacro/main.xacro"/>
+  <gazebo>
+    <plugin filename="libgazebo_ros_imu.so" name="forward_model_base_imu">
+      <alwaysOn>true</alwaysOn>
+      <bodyName>plate</bodyName>
+      <frameName>plate</frameName>
+      <topicName>/forward_model/base_imu</topicName>
+      <serviceName>/forward_model/calibrate_base_imu</serviceName>
+      <updateRate>200</updateRate>
+      <gaussianNoise>0.0</gaussianNoise>
+    </plugin>
+  </gazebo>
+</robot>

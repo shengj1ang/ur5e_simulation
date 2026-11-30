@@ -1,0 +1,11 @@
+    epoch    1  train 0.154518  val 0.278164
+    epoch   11  train 0.033426  val 0.098979
+    epoch   21  train 0.028455  val 0.096184
+    epoch   31  train 0.020510  val 0.091612
+    epoch   41  train 0.021558  val 0.089506
+    epoch   45  train 0.017971  val 0.083920
+48776 parameters, validation threshold=0.20
+held-out previous: 7.744 mm at 200 ms
+held-out wide_mlp: 7.191 mm at 200 ms
+held-out adaptive_harmonic: 15.288 mm at 200 ms
+held-out hybrid: 6.595 mm at 200 ms

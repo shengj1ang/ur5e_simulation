@@ -32,8 +32,9 @@ from std_msgs.msg import Float64MultiArray
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dataset        # noqa: E402
 import profiles       # noqa: E402
-from closed_loop import (AXES, AXIS, GANTRY, GROUPS, PRE_ROLL, POST_ROLL,  # noqa: E402
+from closed_loop import (ACCELERATION_GROUPS, AXES, AXIS, GANTRY, PRE_ROLL, POST_ROLL,  # noqa: E402
                          BaseResponse, conditions, waveform, world_to_base)
+from acceleration_model import AccelerationModel  # noqa: E402
 from inference import Predictor   # noqa: E402
 
 RATE = profiles.RATE
@@ -41,7 +42,8 @@ RATE = profiles.RATE
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--group", required=True, choices=GROUPS)
+    supported = ("none", "deployed", "aligned", "learned", "learned_centred") + ACCELERATION_GROUPS
+    parser.add_argument("--group", required=True, choices=supported)
     parser.add_argument("--condition", default="periodic_1hz")
     parser.add_argument("--models",
                         default=str(Path(__file__).resolve().parent / "results"))
@@ -69,12 +71,13 @@ def main():
     acceleration = rospy.Publisher("/gantry/base_linear_acceleration",
                                    Vector3Stamped, queue_size=1, tcp_nodelay=True)
 
-    state = dict(pose=None, vy=0.0, y=0.0)
+    state = dict(pose=None, vy=0.0, y=0.0, observation=None)
 
     def read_base(msg):
         state["pose"] = msg.pose.pose
         state["vy"] = msg.twist.twist.linear.y
         state["y"] = msg.pose.pose.position.y
+        state["observation"] = (msg.header.stamp.to_sec(), msg.twist.twist.linear.y)
 
     rospy.Subscriber("/base_pose_ground_truth", Odometry, read_base,
                      queue_size=200, tcp_nodelay=True)
@@ -82,20 +85,23 @@ def main():
         Float64MultiArray(data=[0.0] * len(AXES))))
 
     deadline = rospy.Time.now() + rospy.Duration(120)
-    while state["pose"] is None and rospy.Time.now() < deadline:
+    while state["observation"] is None and rospy.Time.now() < deadline:
         rospy.sleep(0.1)
-    assert state["pose"] is not None, "no /base_pose_ground_truth"
+    assert state["observation"] is not None, "no /base_pose_ground_truth"
     for _ in range(200):
         if command.get_num_connections() and acceleration.get_num_connections():
             break
         rospy.sleep(0.05)
 
-    filt = predictor = None
-    if args.group == "deployed":
+    filt = predictor = direct = None
+    if args.group in ACCELERATION_GROUPS:
+        filt = BaseResponse(20.61, 0.25)
+        direct = AccelerationModel(Path(args.models) / ("model_%s.json" % args.group))
+    elif args.group == "deployed":
         filt = BaseResponse(20.61, 0.25)
     elif args.group == "aligned":
         filt = BaseResponse(20.61, 0.25, fits["delay only"]["delay"])
-    elif args.group == "learned":
+    elif args.group in ("learned", "learned_centred"):
         predictor = Predictor(Path(args.models) / "model_mlp_narx.json",
                               RATE, dataset.FUTURE_TAPS)
 
@@ -137,6 +143,16 @@ def main():
                 shifted = (float(np.interp(when, t, commanded))
                            if 0.0 <= when <= t[-1] else 0.0)
             out = filt(shifted, step)
+            if direct is not None:
+                observed_at, observed_speed = state["observation"]
+                age = stamp.to_sec() - observed_at
+                if -1e-8 <= age <= 2 * step + 1e-8:
+                    out = direct.step(out, value, observed_speed, stamp.to_sec())
+                else:
+                    direct.samples = 0
+                    direct.outputs.clear()
+        elif args.group == "learned_centred":
+            out = predictor.acceleration_centred(lambda s: ahead(s, elapsed))
         else:
             out = predictor.acceleration(lambda s: ahead(s, elapsed), state["vy"])
 
@@ -157,7 +173,9 @@ def main():
     for _ in range(10):
         command.publish(Float64MultiArray(data=[0.0] * len(AXES)))
         rospy.sleep(step)
-    print("DRIVE DONE %s %s" % (args.group, args.condition), flush=True)
+    begin = start.to_sec() + PRE_ROLL
+    print("DRIVE DONE %s %s %.6f %.6f" %
+          (args.group, args.condition, begin, begin + t[-1]), flush=True)
 
 
 if __name__ == "__main__":

@@ -3,26 +3,36 @@
 ## The short version
 
 A small network was trained to predict how the gantry base moves, and put in
-place of the second-order model the controller already uses. **It did not help,
-offline or in closed loop.**
+place of the second-order model the controller already uses. **It did not beat
+it.** Both things that went wrong turned out to be about *timing*, not about
+the model.
 
 | | best model | what the small network did |
 |---|---|---|
 | **Offline, history only** | the network | **wins clearly** — 7.24 mm against the constant-velocity baseline's 17.52 mm at 200 ms, better on 16 of 18 holdout runs |
 | **Offline, future command known** | refitting the deployed model's *delay* | network indistinguishable from the shipped model (median ratio 0.942) |
-| **Closed loop, tool held in world** | the shipped model | network gives up nearly the whole benefit of the feedforward, 5/5 pairs, resolved |
+| **Closed loop, tool held in world** | the shipped model | draws with it once the input's phase is fixed; before that it gave up nearly the whole benefit of the feedforward |
 
-The one real improvement found is not a model at all: the deployed
-second-order velocity loop is about 2 ms out of alignment, and refitting that
-delay alone halves its offline position error. In closed loop even that is
-within the noise.
+Two findings, neither of them a model:
+
+* The deployed second-order velocity loop is about **2 ms out of alignment**,
+  and refitting that delay alone halves its offline position error.
+* The way the network's acceleration was derived made it arrive **12.5 ms
+  early**, and that — not the network — is what cost the closed-loop
+  comparison. Giving the *shipped* model the same lead makes it score the same
+  as the network to within 0.007 mm; taking the lead off the network recovers
+  it on 5 of 5 pairs at both frequencies tested. See **stage 3**.
+
+There is also headroom nobody has claimed: feeding the compensation the base's
+*measured* acceleration beats the shipped model by about 10 % of tool RMS at
+5 Hz, resolved.
 
 **Video:** [`video/forward_model_comparison.mp4`](video/forward_model_comparison.mp4)
 — 18 s, two parts, both from one recording session so the clips share a world
 target. Part 1 is the feedforward off against on (0.424 → 0.332 mm, −22 %);
 part 2 is the shipped model against the network (0.332 → 0.409 mm, +23 %).
 
-**Seven figures**, each answering one question. The rest were cut rather than
+**Eight figures**, each answering one question. The rest were cut rather than
 committed: `plots.py` and `closed_loop_analysis.py` regenerate every figure
 from the CSVs here, so nothing is lost but the repository does not carry a
 pile of near-duplicates.
@@ -36,6 +46,7 @@ pile of near-duplicates.
 | `closed_loop/figures/cl-timeseries-tone_5hz.*` | what the groups look like holding the tool |
 | `closed_loop/figures/cl-conditions.*` | how that varies with the disturbance |
 | `closed_loop/figures/cl-paired.*` | every pair against the shipped controller |
+| `closed_loop_phase/figures/cl-phase.*` | **the one that explains the closed-loop result**: tool error against the measured phase of each group's input |
 
 ---
 
@@ -335,6 +346,193 @@ different inertia at the picking pose. The honest reading is that this is both
 a fair test of what was built and a test the model was not built for — the
 pose holdout in the plan has not been trained for yet.
 
+That reading was incomplete. Stage 3 asked what the network's input actually
+looked like, and found a cause this section did not consider.
+
+---
+
+# Stage 3 — was it the model, or was it the phase?
+
+Stage 2 says the network gives up nearly the whole benefit of the feedforward.
+It cannot say *why*, and the two candidates need opposite work.
+
+The interface wants the base's acceleration now. The network predicts velocity
+at 25 ms, so the acceleration handed over was a forward difference against the
+measurement now — the mean acceleration across the next 25 ms, which lands
+12.5 ms *ahead* of the present instant. At 5 Hz that is 22.5°. So the input
+could have been a bad estimate, or a good estimate arriving early, and a table
+of tool RMS cannot tell those apart. One calls for a better model; the other
+calls for three lines of arithmetic.
+
+Three groups were added to separate them, and the session was re-run from
+scratch with all six.
+
+| group | its input |
+|---|---|
+| `truth` | Gazebo's own linear acceleration of the base. Not a predictor and not deployable — it is the **ceiling** |
+| `deployed_lead` | the shipped filter, deliberately given the network's 12.5 ms lead and nothing else changed |
+| `learned_centred` | the same network and weights, differenced *about* the present instant instead of ahead of it |
+
+`deployed_lead` and `learned_centred` are the same question from both ends: one
+adds the lead to an input known to work, the other removes it from an input
+known to fail. Both answers have to agree for either to mean much.
+
+60 trials — 2 tones × 6 groups × 5 phase-paired repetitions — at the picking
+pose, 4 m/s² peak command acceleration. `base_imu.xacro` supplies the
+measurement; it appends a read-only plugin and edits nothing in the deployed
+description, and the whole session runs with it loaded whichever group is
+driving.
+
+## The inputs were measured, not assumed
+
+Every trial fits the published input and the base's real acceleration at the
+driving frequency and reports the ratio. This is what each group actually put
+on the wire (mean over 5 repetitions, spread in brackets):
+
+| group | 3 Hz amplitude | 3 Hz phase | 5 Hz amplitude | 5 Hz phase |
+|---|---|---|---|---|
+| `truth` | 0.998 (0.006) | −3.2° (2.2) | 0.996 (0.017) | −5.3° (3.8) |
+| `deployed` | 1.005 (0.002) | **+7.4°** (0.4) | 1.012 (0.006) | **+12.1°** (0.5) |
+| `deployed_lead` | 1.004 (0.003) | **+21.0°** (0.5) | 1.009 (0.003) | **+34.6°** (0.4) |
+| `learned` | 1.059 (0.008) | **+23.7°** (1.1) | 1.051 (0.013) | **+35.3°** (0.6) |
+| `learned_centred` | 0.983 (0.002) | +6.7° (0.9) | 0.911 (0.008) | +9.3° (1.4) |
+
+Three things fall out before any tool error is looked at:
+
+* The deliberate shift landed exactly where it was supposed to.
+  `deployed_lead` minus `deployed` is **13.6°** at 3 Hz and **22.5°** at 5 Hz,
+  against 13.5° and 22.5° predicted for 12.5 ms. The mechanism is doing what it
+  says.
+* **The network's input and the deliberately-spoiled one sit on the same
+  phase** — 23.7° against 21.0°, 35.3° against 34.6° — having been produced by
+  completely different arithmetic.
+* The shipped model is not at zero either: it leads the real acceleration by
+  7.4° and 12.1°. Only the measurement is near zero, and slightly late.
+
+Centring costs amplitude, as it must: the wider 50 ms window attenuates more
+than the 25 ms one. That accounts for most of 1.051 → 0.911, though not all —
+the window alone predicts 0.971, so there is about 5 % more attenuation than it
+explains, at both frequencies.
+
+## What the tool did
+
+Tool position RMS in mm, mean over 5 repetitions:
+
+| group | 3 Hz | 5 Hz |
+|---|---|---|
+| `truth` (ceiling) | **0.568** | **0.316** |
+| `learned_centred` | 0.571 | 0.376 |
+| `deployed` (ships today) | 0.607 | 0.351 |
+| no feedforward | 0.654 | 0.475 |
+| `learned` | 0.671 | 0.457 |
+| `deployed_lead` | 0.673 | 0.450 |
+
+Note where the line for no feedforward falls. **At 3 Hz both led inputs are
+worse than switching the feedforward off.** A 12.5 ms lead does not merely
+waste the compensation; it inverts it.
+
+## The three comparisons that decide it
+
+Paired within a repetition, which is the only way these differences are
+readable — the repetitions vary among themselves by more than the groups do.
+*Resolved* means the mean paired difference exceeds its standard deviation.
+
+| question | comparison | 3 Hz | 5 Hz |
+|---|---|---|---|
+| does the lead alone hurt? | `deployed_lead` − `deployed` | +0.0663 mm, 0/5, **resolved** | +0.0988 mm, 0/5, **resolved** |
+| is the network any different from the lead? | `deployed_lead` − `learned` | +0.0020 mm, 3/5, no | −0.0067 mm, 2/5, no |
+| does removing the lead fix the network? | `learned_centred` − `learned` | −0.0997 mm, **5/5**, **resolved** | −0.0803 mm, **5/5**, **resolved** |
+
+Read together: adding the lead to the shipped model costs as much as the
+network lost, lands the shipped model on top of the network to within 0.007 mm,
+and taking the lead back off the network recovers it on every pair at both
+frequencies.
+
+**It was the phase, not the model.**
+
+## But the model still only draws
+
+Removing the lead does not make the network better than what ships — it makes
+it indistinguishable:
+
+| | 3 Hz | 5 Hz |
+|---|---|---|
+| `learned_centred` − `deployed` | −0.0354 mm, 2/5, no | +0.0252 mm, 1/5, no |
+
+Better at one frequency, worse at the other, neither resolved. Stage 2's
+conclusion that a network adds variance rather than accuracy on the
+known-command task survives; what does not survive is attributing the closed-
+loop loss to the model.
+
+## The ceiling is above the shipped model
+
+`truth` is not deployable, and that is the point of including it: it says how
+much is on the table for *any* better input.
+
+| | 3 Hz | 5 Hz |
+|---|---|---|
+| `truth` − `deployed` | −0.0388 mm, 4/5, no | −0.0350 mm, 5/5, **resolved** |
+| `truth` − `learned_centred` | −0.0033 mm, 3/5, no | −0.0602 mm, 5/5, **resolved** |
+
+So about **10 % of the tool RMS at 5 Hz** is still available to an input better
+than the command model — and the centred network reaches it at 3 Hz but not at
+5 Hz. This agrees with the neighbouring experiment, which measured the same
+Gazebo link acceleration as the best of three feedforward inputs
+([sensor_gain_followup](../../inertia_mapping_200hz/sensor_gain_followup/README.md)):
+33.3 % tool RMS reduction where the command model managed 21.0 %.
+
+That experiment also recorded that its best input was its *worst*-phased one,
+at −14.2°, and noted that "the causal effect of changing phase alone still
+needs a dedicated comparison". This is that comparison, and it resolves the
+apparent contradiction: what it had was **lag**, and what hurts here is
+**lead**. Nothing in these two frequencies says lag is harmful.
+
+![tool error against the measured phase of each input](closed_loop_phase/figures/cl-phase.png)
+
+## Caveats, and what this does not say
+
+* **`truth` is ground truth, not a sensor.** It is Gazebo differentiating the
+  link's world velocity with the noise off — no specific force, no bias, no
+  dropped samples, no mounting compliance. A real accelerometer would be worse
+  than this, by an amount this experiment does not measure.
+* **The ceiling is not a proposal.** It bounds what a better input is worth; it
+  is not a controller.
+* **The centred difference is a diagnostic, not a fix.** It buys phase with
+  amplitude, losing about 9 % at 5 Hz. A head trained on acceleration directly
+  should get both, and is now worth doing for a measured reason rather than on
+  principle.
+* **Still a zero-shot pose transfer.** The network was trained at `init` and
+  tested at `1st_reco_start`. That confound is unchanged by anything here; it
+  just is no longer the only explanation on the table.
+* **Two frequencies, one axis, five repetitions.** The phase effect is measured
+  at 3 and 5 Hz and scales as a fixed time delay should. It is not measured
+  across the band, under multi-tone excitation, or on any other axis.
+* **Do not read stage 2's table against stage 3's.** They are separate
+  sessions: a different world target, a different settled arm, and a
+  description carrying one extra plugin. Stage 2 has `deployed` at 0.361 mm
+  and `none` at 0.470 at 5 Hz where stage 3 has 0.351 and 0.475. Nothing is
+  wrong with either; only comparisons made *inside* one session, between
+  groups that ran back to back in the same repetition, are paired. That is
+  the same reason the comparison video is recorded in one bringup.
+* The lead was always in `inference.Predictor`, documented as "for a 125 Hz
+  control loop that lead is wanted rather than not". That was a guess written
+  into a comment, and it was wrong. It survived stage 2 because stage 2
+  measured outcomes and not inputs.
+
+Reproduce with:
+
+```bash
+# in the VM, ~25 min
+UR5E_FM_BASE_IMU=1 run_closed_loop.sh <out> --repeats 5 \
+    --conditions tone_5hz,tone_3hz \
+    --groups none,deployed,deployed_lead,learned,learned_centred,truth
+python3 closed_loop_analysis.py <out>
+python3 closed_loop_analysis.py <out> --baseline learned --out <out>/analysis-vs-learned
+```
+
+Tables in [`closed_loop_phase/`](closed_loop_phase/); the console report is
+[`closed_loop_phase/analysis.log`](closed_loop_phase/analysis.log).
+
 ---
 
 ## Not done
@@ -344,10 +542,20 @@ pose holdout in the plan has not been trained for yet.
   shown `init`, so part of its loss is a pose transfer it was never trained
   for. Collecting the same catalogue at `1st_reco_start` would separate "the
   network is the wrong tool here" from "the network has not seen this".
-* **An acceleration output.** The interface wants acceleration; the network
-  predicts velocity, and the acceleration handed over is a difference quotient
-  over 25 ms. A head trained on acceleration directly, with a stated filter
-  for the labels, is the obvious next refinement.
+* **An acceleration output.** Now the first thing to fix, with a measured
+  reason rather than a principled one. The interface wants acceleration; the
+  network predicts velocity, and every way of differencing that prediction
+  trades phase against amplitude — forward costs 12.5 ms of lead and stage 3
+  shows what that is worth, centred costs 9 % of amplitude at 5 Hz. A head
+  trained on acceleration directly avoids the trade, and needs a stated filter
+  for the labels, since differentiating the measured velocity raises its noise
+  by 1/dt. Accept it on amplitude, phase *and* tool error, not on tool error
+  alone — that is what let the lead through the first time.
+* **A feedforward input from a measurement rather than a prediction.** Stage 3
+  measured about 10 % of tool RMS at 5 Hz sitting above the shipped model,
+  reachable with the base's own acceleration. The ceiling used there is Gazebo
+  ground truth; what a simulated accelerometer with specific force, bias and
+  dropped samples would keep of it is untested.
 * X, Z, yaw, multi-axis excitation.
 * One-step model and its autoregressive rollout; only direct multi-horizon
   outputs are fitted here.
@@ -361,7 +569,13 @@ deployed controller already has the known-command path, and on that task the
 best thing found here is a 2 ms delay correction to the model it already uses.
 A closed-loop A/B against the current default should therefore be expected to
 show a small effect at best." It showed none — and the network, which offline
-was merely not better, was measurably worse once the arm pose changed too.
+was merely not better, was measurably worse.
+
+What the prediction did not anticipate is that the worse result would be about
+the glue and not the model, nor that the largest effect in the whole closed-
+loop experiment would turn out to be 12.5 ms of phase. Stage 3 found both by
+measuring the input instead of only the outcome, which is the lesson worth
+carrying forward.
 
 ## Raw data
 
@@ -372,6 +586,7 @@ Not committed, because they are large and regenerable. In the VM:
 | 68 offline runs, ~38 MB | `~/ur5e_sim_ws/experiment_results/fm_full` | `run_collect.sh` |
 | 80 closed-loop trials | `~/ur5e_sim_ws/experiment_results/cl_main` | `run_closed_loop.sh <out> --repeats 5 --pose 1st_reco_start --conditions tone_5hz,tone_3hz,periodic_1hz,sweep_0.5_8hz` |
 | video frames, 1392 per camera | `~/ur5e_sim_ws/experiment_results/fm_vs2` | `video_session.sh <out> tone_5hz 1st_reco_start 0 none deployed learned` |
+| 60 phase-group trials (stage 3) | `~/ur5e_sim_ws/experiment_results/cl_phase2` | the stage 3 command above |
 
 Everything in this directory derives from those. The earlier closed-loop
 sessions that the three fixes above were diagnosed from are kept too:

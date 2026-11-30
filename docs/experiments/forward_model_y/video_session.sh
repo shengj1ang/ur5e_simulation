@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Record every group for the comparison video inside ONE bringup.
 #
-#   video_session.sh <out dir> <condition> [pose] [phase_slot_ms] [groups...]
+#   video_session.sh <out dir> <condition[,condition...]> [pose] [phase_slot_ms] [groups...]
 #
 # Why one bringup and not one per group, which is what the first version of
 # this did and what docs/video/record.sh does: staging sets the world target
@@ -18,7 +18,7 @@
 set -eo pipefail
 
 out=${1:?usage: video_session.sh out condition [pose] [slot] [groups...]}
-condition=${2:-tone_5hz}
+IFS=, read -ra conditions <<< "${2:-tone_5hz}"
 pose=${3:-1st_reco_start}
 slot=${4:-0}
 shift 4 2>/dev/null || shift $#
@@ -26,7 +26,9 @@ groups=("$@")
 [[ ${#groups[@]} -eq 0 ]] && groups=(none deployed aligned learned)
 
 here=$(cd "$(dirname "$0")" && pwd)
-video=$(cd "$here/../../video" && pwd)
+video=${UR5E_VIDEO_ASSETS:-"$here/../../video"}
+video=$(cd "$video" && pwd)
+models=${UR5E_VIDEO_MODELS:-"$here/results"}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 rm -rf "$out/frames" "$out/segments.csv"
@@ -91,25 +93,29 @@ print("%.6f" % rospy.Time.now().to_sec())
 PY
 }
 
-echo "group,start_sim,end_sim" >"$out/segments.csv"
-for group in "${groups[@]}"; do
-    begin=$(now_sim)
-    python3 "$here/video_drive.py" --group "$group" --condition "$condition" \
-            --phase-slot "$slot" >"$out/drive_$group.log" 2>&1
-    grep -q "DRIVE DONE" "$out/drive_$group.log" || {
-        echo "the $group drive did not finish" >&2; tail -20 "$out/drive_$group.log" >&2; exit 1; }
-    finish=$(now_sim)
-    echo "$group,$begin,$finish" >>"$out/segments.csv"
-    echo "recorded $group  $begin -> $finish"
-    # Let the tool come back to the target before the next group starts.
-    sleep 12
+echo "group,start_sim,end_sim,condition,disturbance_begin,disturbance_end" >"$out/segments.csv"
+for condition in "${conditions[@]}"; do
+    for group in "${groups[@]}"; do
+        begin=$(now_sim)
+        log="$out/drive_${condition}_${group}.log"
+        python3 "$here/video_drive.py" --group "$group" --condition "$condition" \
+                --models "$models" --phase-slot "$slot" >"$log" 2>&1 || {
+            echo "the $condition / $group drive did not finish" >&2; tail -20 "$log" >&2; exit 1; }
+        record=$(awk '$1 == "DRIVE" && $2 == "DONE" {print $5 "," $6}' "$log")
+        [[ -n "$record" ]] || { tail -20 "$log" >&2; exit 1; }
+        finish=$(now_sim)
+        echo "$group,$begin,$finish,$condition,$record" >>"$out/segments.csv"
+        echo "recorded $condition / $group  $begin -> $finish"
+        # The disturbance driver already includes a simulated post-roll.
+        sleep "${UR5E_VIDEO_SETTLE_WALL:-12}"
+    done
 done
 
 # The cameras render on the simulation clock, and if they fall behind the
 # frames simply stop - leaving the group recorded last with no footage at all.
 # That is silent unless it is checked for here.
 count=$(ls "$out/frames/macro" 2>/dev/null | wc -l)
-python3 - "$out" "$count" "${#groups[@]}" <<'PY'
+python3 - "$out" "$count" "$(( ${#groups[@]} * ${#conditions[@]} ))" <<'PY'
 import csv, sys
 root, count, groups = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 rows = list(csv.DictReader(open(root + "/base.csv")))
