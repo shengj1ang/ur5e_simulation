@@ -89,9 +89,11 @@ def main():
         rospy.sleep(0.1)
     assert state["observation"] is not None, "no /base_pose_ground_truth"
     for _ in range(200):
-        if command.get_num_connections() and acceleration.get_num_connections():
+        if command.get_num_connections() and (args.group == "none" or acceleration.get_num_connections()):
             break
         rospy.sleep(0.05)
+    else:
+        raise RuntimeError("the selected group's control topics did not connect")
 
     filt = predictor = direct = None
     if args.group in ACCELERATION_GROUPS:

@@ -35,7 +35,17 @@ rm -rf "$out/frames" "$out/segments.csv"
 mkdir -p "$out/frames"
 
 source /opt/ros/noetic/setup.bash
-source ~/ur5e_sim_ws/devel/setup.bash
+case "${UR5E_VIDEO_VARIANT:-current}" in
+    current)
+        source ~/ur5e_sim_ws/devel/setup.bash
+        launch="$video/video_new.launch"
+        ;;
+    historical)
+        source ~/ur5e_old_ws/devel/setup.bash
+        launch="$video/video_old.launch"
+        ;;
+    *) echo 'UR5E_VIDEO_VARIANT must be current or historical' >&2; exit 2 ;;
+esac
 
 export ROS_MASTER_URI=http://127.0.0.1:11451
 export GAZEBO_MASTER_URI=http://127.0.0.1:11452
@@ -54,7 +64,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-roslaunch "$video/video_new.launch" >"$out/launch.log" 2>&1 &
+roslaunch "$launch" >"$out/launch.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 180); do
     rosservice list 2>/dev/null | grep -q /controller_manager/switch_controller && break

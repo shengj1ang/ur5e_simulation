@@ -1,0 +1,7 @@
+condition,version,group,capture,disturbance_begin,disturbance_end,initial_frame,tool_rms_mm,base_y_travel_mm
+tone_5hz,四年前版本,none,camera_historical,251.988,259.988,380,1.004309543564575,8.697404783084892
+tone_5hz,近期基线,deployed,camera_timed,241.308,249.308,80,0.39919895437091524,8.66953344915108
+tone_5hz,新模型,accel_timed,camera_timed,256.268,264.268,529,0.355689437585853,8.593829676074218
+sweep_0.5_8hz,四年前版本,none,camera_historical,267.028,281.028,832,20.084825576242498,141.5665535310144
+sweep_0.5_8hz,近期基线,deployed,camera_timed,271.308,285.308,980,0.6687892864607762,143.4358478753401
+sweep_0.5_8hz,新模型,accel_timed,camera_timed,292.148,306.148,1605,0.6295325319244803,143.32593565414564

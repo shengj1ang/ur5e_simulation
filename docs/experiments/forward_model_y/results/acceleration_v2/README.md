@@ -59,6 +59,8 @@
 
 [Gazebo 摄像对比 MP4](forward-model-v2-gazebo-comparison.mp4)在同一次仿真启动内重录两种工况。左侧是默认控制器，右侧是校准模型，两侧左下角都是夹爪特写，红杆固定在世界坐标系中。前 9 秒是 5 Hz，随后 15 秒是扫频。字幕用这次录像的误差，5 Hz 为 0.399 对 0.356 mm，扫频为 0.669 对 0.630 mm。 [录像片段时间戳](gazebo-video-segments.csv)
 
+[三版本 Gazebo 对比 MP4](forward-model-three-versions-gazebo.mp4)从左到右是四年前版本、近期基线和新模型。左栏沿用仓库的历史控制复现环境，按同一取料姿态和扰动指令单独录制。中、右栏取自上一段同次启动的录像，共用近期控制器。5 Hz 段的末端 RMS 依次为 1.004、0.399、0.356 mm，扫频段为 20.085、0.669、0.630 mm。历史与近期之间含仿真模型和控制器的变化，中、右之间仅切换前馈输入。 [录像实测数据](forward-model-three-versions-gazebo.csv) · [历史版本来源](../../../../video/README.md#老代码是哪一版)
+
 [测量轨迹回放 MP4](forward-model-v2-comparison.mp4)用前一轮闭环试验的末端轨迹回放 5 Hz 和留出扫频。每段选取配对 RMS 差值最接近中位数的试次，片头的均值和改善对数来自全部五对。
 
 ## 冻结模型的跨工况试验
@@ -101,6 +103,15 @@ python3 video_replay.py "$TIMED" forward-model-v2-comparison.mp4
 ```bash
 UR5E_VIDEO_UPDATE_RATE=145 UR5E_VIDEO_SETTLE_WALL=5 UR5E_VIDEO_MODELS="$FIT" \
     bash video_session.sh "$CAMERA" tone_5hz,sweep_0.5_8hz 1st_reco_start 8 deployed accel_timed
+```
+
+若已按历史版本说明准备 `~/ur5e_old_ws`，用同一录制入口补拍旧版，再拼接三栏。
+
+```bash
+UR5E_VIDEO_VARIANT=historical UR5E_VIDEO_UPDATE_RATE=145 \
+    UR5E_VIDEO_SETTLE_WALL=5 UR5E_VIDEO_MODELS="$FIT" \
+    bash video_session.sh "$HISTORICAL_CAMERA" tone_5hz,sweep_0.5_8hz 1st_reco_start 8 none
+python3 video_threeway.py "$HISTORICAL_CAMERA" "$CAMERA" forward-model-three-versions-gazebo.mp4
 ```
 
 冻结模型的泛化图使用前一轮校准后的闭环数据 `TIMED` 及两个新会话。
