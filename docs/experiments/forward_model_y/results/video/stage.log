@@ -1,0 +1,7 @@
+TIP_WORLD -0.580462 0.134136 1.658227
+BASE_WORLD -1.300003 0.000028 1.259949
+STAGED sim_time=238.105 pose=1st_reco_start
+RIG_SPAWNED sim_time=238.124
+SCALE wide 0.7812 mm_per_px
+SCALE macro 0.1953 mm_per_px
+PHYSICS time_step=0.001 max_update_rate=110.0 target_rtf=0.110

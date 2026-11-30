@@ -1,0 +1,276 @@
+scoring 11 models on 68 runs
+
+============================================================ ==
+== history only: 4 models, 18 test runs
+
+  position RMSE over all test runs  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.481     1.817     6.256    17.520
+    linear_ar                             0.079     0.520     3.374    13.460
+    mlp_nar                               0.383     0.834     2.169     7.244
+    stationary                            3.649     7.242    14.118    26.627
+
+  velocity RMSE over all test runs  (m/s)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.037     0.070     0.113     0.146
+    linear_ar                             0.008     0.029     0.086     0.128
+    mlp_nar                               0.018     0.025     0.047     0.072
+    stationary                            0.146     0.146     0.146     0.146
+
+  position error P95, worst test run  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        1.346     5.091    19.047    60.924
+    linear_ar                             0.374     2.225    13.239    55.079
+    mlp_nar                               2.330     4.889     7.970    40.492
+    stationary                            7.502    15.003    30.006    60.012
+
+  position RMSE, amplitude holdout (3 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.181     0.704     2.761    10.612
+    linear_ar                             0.029     0.195     1.389     7.953
+    mlp_nar                               0.088     0.199     0.486     1.627
+    stationary                            4.816     9.627    19.204    38.036
+
+  position RMSE, frequency holdout (2 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.587     2.252     8.420    26.966
+    linear_ar                             0.151     0.918     5.542    23.418
+    mlp_nar                               0.854     1.766     3.156    12.660
+    stationary                            2.813     5.518    10.195    14.425
+
+  position RMSE, new_seed holdout (2 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.264     0.985     3.442    10.732
+    linear_ar                             0.075     0.407     2.184     8.438
+    mlp_nar                               0.246     0.768     3.163    10.682
+    stationary                            2.387     4.750     9.336    17.813
+
+  position RMSE, repeat holdout (5 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.405     1.517     5.117    13.106
+    linear_ar                             0.051     0.357     2.537    10.418
+    mlp_nar                               0.125     0.272     0.738     2.643
+    stationary                            4.637     9.243    18.292    35.880
+
+  position RMSE, rhythm holdout (2 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.636     2.377     7.633    17.381
+    linear_ar                             0.087     0.590     3.848    13.721
+    mlp_nar                               0.203     0.471     1.635     4.416
+    stationary                            3.089     6.061    11.419    20.766
+
+  position RMSE, waveform holdout (4 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.569     2.155     7.485    21.404
+    linear_ar                             0.079     0.563     3.840    14.929
+    mlp_nar                               0.474     1.011     2.666     8.220
+    stationary                            3.054     6.014    11.389    19.677
+
+  paired against const_velocity, run by run
+    model                             horizon   better    worse   median x    worst x
+    linear_ar                              25       17        1      0.168      6.534
+    linear_ar                              50       17        1      0.296     21.060
+    linear_ar                             100       14        4      0.594     64.931
+    linear_ar                             200       12        6      0.834    128.648
+    mlp_nar                                25       13        5      0.848    234.687
+    mlp_nar                                50       15        3      0.485    295.014
+    mlp_nar                               100       17        1      0.372    290.585
+    mlp_nar                               200       16        2      0.418     90.539
+    stationary                             25        1       17      6.142    108.106
+    stationary                             50        1       17      3.169     55.087
+    stationary                            100        2       16      1.699     27.898
+    stationary                            200        8       10      1.257     14.216
+
+============================================================ ==
+== known command: 11 models, 18 test runs
+
+  position RMSE over all test runs  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.481     1.817     6.256    17.520
+    linear_ar                             0.079     0.520     3.374    13.460
+    linear_arx                            0.053     0.123     0.208     0.254
+    mlp_nar                               0.383     0.834     2.169     7.244
+    mlp_narx                              0.059     0.139     0.239     0.315
+    second_order_deployed                 0.101     0.185     0.277     0.326
+    second_order_deployed_aligned         0.051     0.090     0.134     0.166
+    second_order_deployed_anchored        0.077     0.175     0.271     0.321
+    second_order_refit                    0.051     0.090     0.134     0.169
+    second_order_refit_anchored           0.033     0.083     0.129     0.164
+    stationary                            3.649     7.242    14.118    26.627
+
+  velocity RMSE over all test runs  (m/s)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.037     0.070     0.113     0.146
+    linear_ar                             0.008     0.029     0.086     0.128
+    linear_arx                            0.004     0.004     0.004     0.004
+    mlp_nar                               0.018     0.025     0.047     0.072
+    mlp_narx                              0.003     0.004     0.004     0.004
+    second_order_deployed                 0.004     0.004     0.004     0.004
+    second_order_deployed_aligned         0.002     0.002     0.002     0.002
+    second_order_deployed_anchored        0.005     0.004     0.004     0.004
+    second_order_refit                    0.002     0.002     0.002     0.002
+    second_order_refit_anchored           0.003     0.002     0.002     0.002
+    stationary                            0.146     0.146     0.146     0.146
+
+  position error P95, worst test run  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        1.346     5.091    19.047    60.924
+    linear_ar                             0.374     2.225    13.239    55.079
+    linear_arx                            0.258     0.631     0.902     1.136
+    mlp_nar                               2.330     4.889     7.970    40.492
+    mlp_narx                              0.250     0.726     1.178     1.131
+    second_order_deployed                 0.443     0.788     0.980     1.208
+    second_order_deployed_aligned         0.228     0.406     0.482     0.680
+    second_order_deployed_anchored        0.325     0.735     0.964     1.187
+    second_order_refit                    0.230     0.408     0.502     0.732
+    second_order_refit_anchored           0.153     0.377     0.476     0.717
+    stationary                            7.502    15.003    30.006    60.012
+
+  position RMSE, amplitude holdout (3 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.181     0.704     2.761    10.612
+    linear_ar                             0.029     0.195     1.389     7.953
+    linear_arx                            0.005     0.010     0.018     0.035
+    mlp_nar                               0.088     0.199     0.486     1.627
+    mlp_narx                              0.063     0.089     0.169     0.370
+    second_order_deployed                 0.031     0.062     0.122     0.231
+    second_order_deployed_aligned         0.006     0.010     0.016     0.029
+    second_order_deployed_anchored        0.026     0.059     0.118     0.228
+    second_order_refit                    0.006     0.009     0.014     0.026
+    second_order_refit_anchored           0.008     0.009     0.014     0.025
+    stationary                            4.816     9.627    19.204    38.036
+
+  position RMSE, frequency holdout (2 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.587     2.252     8.420    26.966
+    linear_ar                             0.151     0.918     5.542    23.418
+    linear_arx                            0.052     0.132     0.306     0.477
+    mlp_nar                               0.854     1.766     3.156    12.660
+    mlp_narx                              0.034     0.092     0.174     0.270
+    second_order_deployed                 0.079     0.154     0.284     0.401
+    second_order_deployed_aligned         0.051     0.098     0.180     0.254
+    second_order_deployed_anchored        0.066     0.148     0.277     0.399
+    second_order_refit                    0.053     0.102     0.188     0.266
+    second_order_refit_anchored           0.030     0.092     0.176     0.263
+    stationary                            2.813     5.518    10.195    14.425
+
+  position RMSE, new_seed holdout (2 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.264     0.985     3.442    10.732
+    linear_ar                             0.075     0.407     2.184     8.438
+    linear_arx                            0.030     0.061     0.095     0.145
+    mlp_nar                               0.246     0.768     3.163    10.682
+    mlp_narx                              0.038     0.065     0.118     0.220
+    second_order_deployed                 0.037     0.062     0.098     0.142
+    second_order_deployed_aligned         0.032     0.049     0.073     0.105
+    second_order_deployed_anchored        0.030     0.060     0.096     0.141
+    second_order_refit                    0.032     0.050     0.077     0.113
+    second_order_refit_anchored           0.021     0.046     0.072     0.110
+    stationary                            2.387     4.750     9.336    17.813
+
+  position RMSE, repeat holdout (5 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.405     1.517     5.117    13.106
+    linear_ar                             0.051     0.357     2.537    10.418
+    linear_arx                            0.014     0.034     0.071     0.137
+    mlp_nar                               0.125     0.272     0.738     2.643
+    mlp_narx                              0.026     0.052     0.105     0.179
+    second_order_deployed                 0.071     0.133     0.209     0.250
+    second_order_deployed_aligned         0.021     0.041     0.077     0.139
+    second_order_deployed_anchored        0.057     0.127     0.204     0.247
+    second_order_refit                    0.020     0.039     0.075     0.141
+    second_order_refit_anchored           0.017     0.036     0.071     0.137
+    stationary                            4.637     9.243    18.292    35.880
+
+  position RMSE, rhythm holdout (2 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.636     2.377     7.633    17.381
+    linear_ar                             0.087     0.590     3.848    13.721
+    linear_arx                            0.091     0.228     0.334     0.164
+    mlp_nar                               0.203     0.471     1.635     4.416
+    mlp_narx                              0.099     0.271     0.448     0.363
+    second_order_deployed                 0.194     0.353     0.485     0.483
+    second_order_deployed_aligned         0.093     0.168     0.219     0.202
+    second_order_deployed_anchored        0.144     0.331     0.474     0.469
+    second_order_refit                    0.092     0.166     0.214     0.190
+    second_order_refit_anchored           0.063     0.154     0.210     0.180
+    stationary                            3.089     6.061    11.419    20.766
+
+  position RMSE, waveform holdout (4 runs)  (mm)
+    model                                 25 ms     50 ms    100 ms    200 ms
+    const_velocity                        0.569     2.155     7.485    21.404
+    linear_ar                             0.079     0.563     3.840    14.929
+    linear_arx                            0.065     0.136     0.239     0.344
+    mlp_nar                               0.474     1.011     2.666     8.220
+    mlp_narx                              0.062     0.141     0.243     0.383
+    second_order_deployed                 0.098     0.177     0.280     0.347
+    second_order_deployed_aligned         0.057     0.094     0.146     0.187
+    second_order_deployed_anchored        0.075     0.168     0.273     0.343
+    second_order_refit                    0.055     0.093     0.147     0.194
+    second_order_refit_anchored           0.034     0.085     0.140     0.191
+    stationary                            3.054     6.014    11.389    19.677
+
+  paired against second_order_deployed, run by run
+    model                             horizon   better    worse   median x    worst x
+    const_velocity                         25        0       18      5.713     15.379
+    const_velocity                         50        0       18     11.456     28.242
+    const_velocity                        100        0       18     23.908     65.226
+    const_velocity                        200        0       18     52.403    571.704
+    linear_ar                              25       10        8      0.829    100.488
+    linear_ar                              50        2       16      2.974    386.226
+    linear_ar                             100        0       18     13.297   1190.804
+    linear_ar                             200        0       18     42.298   2359.353
+    linear_arx                             25       16        2      0.440     35.734
+    linear_arx                             50       13        5      0.555     54.261
+    linear_arx                            100       13        5      0.576     68.979
+    linear_arx                            200       12        6      0.662     62.535
+    mlp_nar                                25        2       16      4.049   3609.213
+    mlp_nar                                50        1       17      4.455   5410.460
+    mlp_nar                               100        0       18      8.102   5329.237
+    mlp_nar                               200        0       18     20.578   1660.448
+    mlp_narx                               25       12        6      0.706    398.163
+    mlp_narx                               50       12        6      0.834    394.861
+    mlp_narx                              100       11        7      0.831    193.040
+    mlp_narx                              200       10        8      0.942    100.205
+    second_order_deployed_aligned          25       15        2      0.513      1.423
+    second_order_deployed_aligned          50       15        2      0.513      1.655
+    second_order_deployed_aligned         100       15        2      0.510      1.760
+    second_order_deployed_aligned         200       15        2      0.512      1.814
+    second_order_deployed_anchored         25       17        1      0.784     45.495
+    second_order_deployed_anchored         50       17        1      0.951     14.763
+    second_order_deployed_anchored        100       17        1      0.975      9.061
+    second_order_deployed_anchored        200       16        2      0.990      4.820
+    second_order_refit                     25       15        2      0.501      1.433
+    second_order_refit                     50       15        2      0.499      1.707
+    second_order_refit                    100       15        2      0.483      1.844
+    second_order_refit                    200       15        2      0.494      1.943
+    second_order_refit_anchored            25       16        2      0.349     52.329
+    second_order_refit_anchored            50       15        3      0.462     20.207
+    second_order_refit_anchored           100       15        3      0.463     11.623
+    second_order_refit_anchored           200       15        3      0.476      5.854
+    stationary                             25        0       17     53.285    915.722
+    stationary                             50        0       17     57.041    914.865
+    stationary                            100        0       17     61.826    911.702
+    stationary                            200        0       17     62.009    905.049
+
+============================================================ ==
+== repeatability: each repeat run against the training run it re-drives,
+   at 200 ms. For the parameter-free models this gap is the plant and the
+   command timing alone, and is the floor below which no comparison counts.
+    model                              free   on train  on repeat  worst gap
+    const_velocity                      yes    12.9487    12.9342     0.0368
+    linear_ar                            no     8.6728    10.1754     5.7237
+    linear_arx                           no     0.0735     0.1280     0.1802
+    mlp_nar                              no     2.5154     2.5052     0.0273
+    mlp_narx                             no     0.1292     0.1724     0.1251
+    second_order_deployed               yes     0.1645     0.2334     0.2038
+    second_order_deployed_aligned        no     0.0835     0.1308     0.2013
+    second_order_deployed_anchored      yes     0.1630     0.2304     0.1995
+    second_order_refit                   no     0.0941     0.1340     0.1995
+    second_order_refit_anchored          no     0.0911     0.1301     0.1940
+    stationary                          yes    34.5494    34.5521     0.0122
+
+    run-to-run floor from the parameter-free models: 0.2038 mm at 200 ms
+
+tables written to C:\Users\Admin\AppData\Local\Temp\claude\d8e4e9699566e4d8\af564490-81b5-4e64-9210-ee87e19c9ab9\scratchpad\fit
+ALL DONE

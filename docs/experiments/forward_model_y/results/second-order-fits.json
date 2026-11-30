@@ -1,0 +1,37 @@
+{
+  "all four": {
+    "damping": 0.2910302736823216,
+    "delay": -0.6671694879961796,
+    "delay_ms": -3.3358474399808977,
+    "delay_samples": -0.6671694879961796,
+    "deployed_velocity_rmse": 0.0029355579837898973,
+    "free": [
+      "gain",
+      "frequency",
+      "damping",
+      "delay"
+    ],
+    "frequency": 18.70969249359289,
+    "frequency_hz": 18.70969249359289,
+    "gain": 0.9999578222474412,
+    "iterations": 252,
+    "success": true,
+    "velocity_rmse": 0.0017957661854870258
+  },
+  "delay only": {
+    "damping": 0.25,
+    "delay": -0.4225000000000003,
+    "delay_ms": -2.1125000000000016,
+    "delay_samples": -0.4225000000000003,
+    "deployed_velocity_rmse": 0.0029355579837898973,
+    "free": [
+      "delay"
+    ],
+    "frequency": 20.61,
+    "frequency_hz": 20.61,
+    "gain": 1.0,
+    "iterations": 22,
+    "success": true,
+    "velocity_rmse": 0.0018431751152453754
+  }
+}

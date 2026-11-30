@@ -1,0 +1,245 @@
+{
+  "chosen_window": {
+    "linear_ar": 0.5,
+    "linear_arx": 2.0,
+    "mlp_nar": 1.0,
+    "mlp_narx": 0.25
+  },
+  "command": {
+    "baseline": "second_order_deployed",
+    "by_holdout": {
+      "const_velocity | amplitude": 10.6119,
+      "const_velocity | frequency": 26.9665,
+      "const_velocity | new_seed": 10.7315,
+      "const_velocity | repeat": 13.1057,
+      "const_velocity | rhythm": 17.3815,
+      "const_velocity | waveform": 21.4041,
+      "linear_ar | amplitude": 7.9528,
+      "linear_ar | frequency": 23.4183,
+      "linear_ar | new_seed": 8.4384,
+      "linear_ar | repeat": 10.4176,
+      "linear_ar | rhythm": 13.7207,
+      "linear_ar | waveform": 14.9287,
+      "linear_arx | amplitude": 0.0353,
+      "linear_arx | frequency": 0.4768,
+      "linear_arx | new_seed": 0.1445,
+      "linear_arx | repeat": 0.1366,
+      "linear_arx | rhythm": 0.1638,
+      "linear_arx | waveform": 0.3437,
+      "mlp_nar | amplitude": 1.6274,
+      "mlp_nar | frequency": 12.6605,
+      "mlp_nar | new_seed": 10.6819,
+      "mlp_nar | repeat": 2.6435,
+      "mlp_nar | rhythm": 4.4158,
+      "mlp_nar | waveform": 8.2198,
+      "mlp_narx | amplitude": 0.3704,
+      "mlp_narx | frequency": 0.2704,
+      "mlp_narx | new_seed": 0.22,
+      "mlp_narx | repeat": 0.1789,
+      "mlp_narx | rhythm": 0.3632,
+      "mlp_narx | waveform": 0.3831,
+      "second_order_deployed | amplitude": 0.231,
+      "second_order_deployed | frequency": 0.4006,
+      "second_order_deployed | new_seed": 0.1417,
+      "second_order_deployed | repeat": 0.25,
+      "second_order_deployed | rhythm": 0.4831,
+      "second_order_deployed | waveform": 0.3469,
+      "second_order_deployed_aligned | amplitude": 0.0291,
+      "second_order_deployed_aligned | frequency": 0.2542,
+      "second_order_deployed_aligned | new_seed": 0.1054,
+      "second_order_deployed_aligned | repeat": 0.1386,
+      "second_order_deployed_aligned | rhythm": 0.2023,
+      "second_order_deployed_aligned | waveform": 0.1871,
+      "second_order_deployed_anchored | amplitude": 0.228,
+      "second_order_deployed_anchored | frequency": 0.3989,
+      "second_order_deployed_anchored | new_seed": 0.1406,
+      "second_order_deployed_anchored | repeat": 0.2466,
+      "second_order_deployed_anchored | rhythm": 0.4685,
+      "second_order_deployed_anchored | waveform": 0.3433,
+      "second_order_refit | amplitude": 0.0256,
+      "second_order_refit | frequency": 0.2658,
+      "second_order_refit | new_seed": 0.1135,
+      "second_order_refit | repeat": 0.1408,
+      "second_order_refit | rhythm": 0.1903,
+      "second_order_refit | waveform": 0.1941,
+      "second_order_refit_anchored | amplitude": 0.0255,
+      "second_order_refit_anchored | frequency": 0.2633,
+      "second_order_refit_anchored | new_seed": 0.1105,
+      "second_order_refit_anchored | repeat": 0.1368,
+      "second_order_refit_anchored | rhythm": 0.1797,
+      "second_order_refit_anchored | waveform": 0.1907,
+      "stationary | amplitude": 38.0363,
+      "stationary | frequency": 14.4252,
+      "stationary | new_seed": 17.8128,
+      "stationary | repeat": 35.8802,
+      "stationary | rhythm": 20.7658,
+      "stationary | waveform": 19.6769
+    },
+    "longest_horizon_ms": 200.0,
+    "pooled_dy_rmse_mm": {
+      "const_velocity": 17.5205,
+      "linear_ar": 13.4605,
+      "linear_arx": 0.2543,
+      "mlp_nar": 7.2437,
+      "mlp_narx": 0.3149,
+      "second_order_deployed": 0.3261,
+      "second_order_deployed_aligned": 0.1658,
+      "second_order_deployed_anchored": 0.3207,
+      "second_order_refit": 0.1686,
+      "second_order_refit_anchored": 0.1644,
+      "stationary": 26.6275
+    },
+    "pooled_vy_rmse": {
+      "const_velocity": 0.146454,
+      "linear_ar": 0.128118,
+      "linear_arx": 0.004086,
+      "mlp_nar": 0.072284,
+      "mlp_narx": 0.004321,
+      "second_order_deployed": 0.003715,
+      "second_order_deployed_aligned": 0.00235,
+      "second_order_deployed_anchored": 0.003714,
+      "second_order_refit": 0.002343,
+      "second_order_refit_anchored": 0.002343,
+      "stationary": 0.146367
+    },
+    "worst_run": {
+      "const_velocity": [
+        "035_single_test",
+        36.1911
+      ],
+      "linear_ar": [
+        "035_single_test",
+        32.4234
+      ],
+      "linear_arx": [
+        "035_single_test",
+        0.6397
+      ],
+      "mlp_nar": [
+        "035_single_test",
+        16.2086
+      ],
+      "mlp_narx": [
+        "051_chirp_test",
+        0.5221
+      ],
+      "second_order_deployed": [
+        "055_segmented_test",
+        0.5568
+      ],
+      "second_order_deployed_aligned": [
+        "053_chirp_test",
+        0.3386
+      ],
+      "second_order_deployed_anchored": [
+        "055_segmented_test",
+        0.554
+      ],
+      "second_order_refit": [
+        "053_chirp_test",
+        0.3627
+      ],
+      "second_order_refit_anchored": [
+        "053_chirp_test",
+        0.356
+      ],
+      "stationary": [
+        "067_step_hold_test",
+        50.7649
+      ]
+    }
+  },
+  "history": {
+    "baseline": "const_velocity",
+    "by_holdout": {
+      "const_velocity | amplitude": 10.6119,
+      "const_velocity | frequency": 26.9665,
+      "const_velocity | new_seed": 10.7315,
+      "const_velocity | repeat": 13.1057,
+      "const_velocity | rhythm": 17.3815,
+      "const_velocity | waveform": 21.4041,
+      "linear_ar | amplitude": 7.9528,
+      "linear_ar | frequency": 23.4183,
+      "linear_ar | new_seed": 8.4384,
+      "linear_ar | repeat": 10.4176,
+      "linear_ar | rhythm": 13.7207,
+      "linear_ar | waveform": 14.9287,
+      "mlp_nar | amplitude": 1.6274,
+      "mlp_nar | frequency": 12.6605,
+      "mlp_nar | new_seed": 10.6819,
+      "mlp_nar | repeat": 2.6435,
+      "mlp_nar | rhythm": 4.4158,
+      "mlp_nar | waveform": 8.2198,
+      "stationary | amplitude": 38.0363,
+      "stationary | frequency": 14.4252,
+      "stationary | new_seed": 17.8128,
+      "stationary | repeat": 35.8802,
+      "stationary | rhythm": 20.7658,
+      "stationary | waveform": 19.6769
+    },
+    "longest_horizon_ms": 200.0,
+    "pooled_dy_rmse_mm": {
+      "const_velocity": 17.5205,
+      "linear_ar": 13.4605,
+      "mlp_nar": 7.2437,
+      "stationary": 26.6275
+    },
+    "pooled_vy_rmse": {
+      "const_velocity": 0.146454,
+      "linear_ar": 0.128118,
+      "mlp_nar": 0.072284,
+      "stationary": 0.146367
+    },
+    "worst_run": {
+      "const_velocity": [
+        "035_single_test",
+        36.1911
+      ],
+      "linear_ar": [
+        "035_single_test",
+        32.4234
+      ],
+      "mlp_nar": [
+        "035_single_test",
+        16.2086
+      ],
+      "stationary": [
+        "067_step_hold_test",
+        50.7649
+      ]
+    }
+  },
+  "horizons_ms": [
+    25.0,
+    50.0,
+    100.0,
+    200.0
+  ],
+  "models": [
+    "second_order_deployed",
+    "second_order_deployed_aligned",
+    "second_order_refit",
+    "second_order_deployed_anchored",
+    "second_order_refit_anchored",
+    "const_velocity",
+    "stationary",
+    "linear_ar",
+    "mlp_nar",
+    "linear_arx",
+    "mlp_narx"
+  ],
+  "repeatability_worst_gap_mm": {
+    "const_velocity": 0.03684,
+    "linear_ar": 5.72373,
+    "linear_arx": 0.18024,
+    "mlp_nar": 0.0273,
+    "mlp_narx": 0.12506,
+    "second_order_deployed": 0.20375,
+    "second_order_deployed_aligned": 0.20131,
+    "second_order_deployed_anchored": 0.19946,
+    "second_order_refit": 0.19949,
+    "second_order_refit_anchored": 0.19402,
+    "stationary": 0.01223
+  },
+  "run_to_run_floor_mm": 0.20375
+}

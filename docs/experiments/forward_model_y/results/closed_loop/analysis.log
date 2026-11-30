@@ -1,0 +1,38 @@
+80 trials, 4 conditions, groups none, deployed, aligned, learned
+
+disturbance actually received, per condition:
+  periodic_1hz     base velocity RMS 0.19589 to 0.19607 m/s  (spread 0.10 % of mean)
+  sweep_0.5_8hz    base velocity RMS 0.17072 to 0.17087 m/s  (spread 0.08 % of mean)
+  tone_3hz         base velocity RMS 0.14014 to 0.14067 m/s  (spread 0.37 % of mean)
+  tone_5hz         base velocity RMS 0.08678 to 0.08708 m/s  (spread 0.34 % of mean)
+
+tool position RMS, mm, mean over repetitions (range in brackets):
+    group                                        periodic_1hz             sweep_0.5_8hz                  tone_3hz                  tone_5hz
+    no feedforward                       0.610  [0.518 0.673]      0.678  [0.617 0.714]      0.673  [0.619 0.730]      0.470  [0.433 0.538]
+    deployed 20.61 Hz / 0.25             0.573  [0.487 0.655]      0.652  [0.606 0.681]      0.622  [0.512 0.748]      0.361  [0.293 0.400]
+    deployed + refitted delay            0.587  [0.487 0.668]      0.657  [0.537 0.718]      0.612  [0.516 0.658]      0.377  [0.326 0.436]
+    small network                        0.653  [0.523 0.706]      0.718  [0.655 0.783]      0.686  [0.595 0.731]      0.464  [0.434 0.511]
+
+paired against the deployed controller, position RMS:
+    condition        group                         mean diff     spread   better  resolved
+    periodic_1hz     no feedforward                  +0.0370     0.1024    1/5          no
+    periodic_1hz     deployed + refitted delay       +0.0146     0.0457    2/5          no
+    periodic_1hz     small network                   +0.0804     0.2134    0/5          no
+    sweep_0.5_8hz    no feedforward                  +0.0257     0.0722    1/5          no
+    sweep_0.5_8hz    deployed + refitted delay       +0.0047     0.1605    3/5          no
+    sweep_0.5_8hz    small network                   +0.0654     0.1362    0/5         yes
+    tone_3hz         no feedforward                  +0.0510     0.2006    1/5          no
+    tone_3hz         deployed + refitted delay       -0.0096     0.1661    2/5          no
+    tone_3hz         small network                   +0.0643     0.1821    1/5          no
+    tone_5hz         no feedforward                  +0.1087     0.0856    0/5         yes
+    tone_5hz         deployed + refitted delay       +0.0157     0.0408    2/5          no
+    tone_5hz         small network                   +0.1031     0.0822    0/5         yes
+  cl-timeseries-periodic_1hz.png / .svg
+  cl-timeseries-sweep_0.5_8hz.png / .svg
+  cl-timeseries-tone_3hz.png / .svg
+  cl-timeseries-tone_5hz.png / .svg
+  cl-paired.png / .svg
+  cl-conditions.png / .svg
+
+written to results\closed_loop
+ALL DONE

@@ -1,0 +1,98 @@
+{
+  "chosen_window": {
+    "linear_ar": 0.5,
+    "linear_arx": 2.0,
+    "mlp_nar": 1.0,
+    "mlp_narx": 0.25
+  },
+  "collection": "C:\\Users\\Admin\\AppData\\Local\\Temp\\claude\\d8e4e9699566e4d8\\af564490-81b5-4e64-9210-ee87e19c9ab9\\scratchpad\\fm_full",
+  "effort_available": false,
+  "future_taps": [
+    1,
+    2,
+    3,
+    4,
+    6,
+    8,
+    11,
+    15,
+    20,
+    26,
+    33,
+    40
+  ],
+  "horizons_ms": [
+    25,
+    50,
+    100,
+    200
+  ],
+  "implied_lead_ms": [
+    -0.23716493688843596,
+    4.022903505658018
+  ],
+  "models": [
+    "second_order_deployed",
+    "second_order_deployed_aligned",
+    "second_order_refit",
+    "second_order_deployed_anchored",
+    "second_order_refit_anchored",
+    "const_velocity",
+    "stationary",
+    "linear_ar",
+    "mlp_nar",
+    "linear_arx",
+    "mlp_narx"
+  ],
+  "problems": [],
+  "quick": false,
+  "runs": 68,
+  "second_order": {
+    "all four": {
+      "damping": 0.2910302736823216,
+      "delay": -0.6671694879961796,
+      "delay_ms": -3.3358474399808977,
+      "delay_samples": -0.6671694879961796,
+      "deployed_velocity_rmse": 0.0029355579837898973,
+      "free": [
+        "gain",
+        "frequency",
+        "damping",
+        "delay"
+      ],
+      "frequency": 18.70969249359289,
+      "frequency_hz": 18.70969249359289,
+      "gain": 0.9999578222474412,
+      "iterations": 252,
+      "success": true,
+      "velocity_rmse": 0.0017957661854870258
+    },
+    "delay only": {
+      "damping": 0.25,
+      "delay": -0.4225000000000003,
+      "delay_ms": -2.1125000000000016,
+      "delay_samples": -0.4225000000000003,
+      "deployed_velocity_rmse": 0.0029355579837898973,
+      "free": [
+        "delay"
+      ],
+      "frequency": 20.61,
+      "frequency_hz": 20.61,
+      "gain": 1.0,
+      "iterations": 22,
+      "success": true,
+      "velocity_rmse": 0.0018431751152453754
+    }
+  },
+  "seconds": 1525.3610320091248,
+  "seeds": 3,
+  "taps": 25,
+  "windows_compared": [
+    0.25,
+    0.5,
+    1.0,
+    2.0
+  ],
+  "worst_gain_disagreement": 0.024327222677479332,
+  "worst_phase_disagreement_deg": 10.903045650859905
+}

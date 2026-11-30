@@ -1,0 +1,37 @@
+<!-- Bringup for the closed-loop end-effector comparison.
+
+     Unlike collect.launch, this one DOES start the Cartesian PID stack: the
+     whole point is that the arm is actively holding a world-frame point while
+     the gantry shakes its base. Modelled on docs/video/video_new.launch, which
+     is the configuration the existing paired report and the existing
+     side-by-side video were recorded with, so the numbers here sit beside
+     those rather than beside a different machine.
+
+     Everything is the deployed configuration, unmodified. The only thing the
+     trial driver varies between groups is what it publishes on
+     /gantry/base_linear_acceleration - the compensation interface, its gains
+     and its alignment threshold are the same in every group. -->
+<launch>
+  <arg name="base_pose_update_rate" default="200.0"/>
+  <arg name="gui" default="false"/>
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(find sim_gazebo)/world/one_brick.world"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="headless" value="true"/>
+    <arg name="use_sim_time" value="true"/>
+  </include>
+
+  <param name="robot_description"
+         command="$(find xacro)/xacro '$(find sim_description)/urdf/xacro/main.xacro' base_pose_update_rate:=$(arg base_pose_update_rate)"/>
+  <param name="forward_model_base_rate" type="double" value="$(arg base_pose_update_rate)"/>
+  <rosparam file="$(find sim_bringup)/config/gazebo_joint_pid_gains.yaml" command="load"/>
+  <rosparam file="$(find sim_bringup)/config/gantry_velocity_controller.yaml" command="load"/>
+
+  <node pkg="gazebo_ros" type="spawn_model" name="urdf_spawner"
+        args="-urdf -model sim -param robot_description -x -1.3 -y 0 -z 0"/>
+
+  <include file="$(find sim_moveit_config)/launch/sim_gazebo_states.launch"/>
+  <include file="$(find sim_moveit_config)/launch/sim_trajectory_controller.launch"/>
+  <include file="$(find sim_pid_control)/launch/pid_controller.launch"/>
+</launch>
