@@ -1,0 +1,4 @@
+axis,fitted_frequency_hz,fitted_damping,measured_gain_at_8hz,error_fitted_pct,error_archived_pct,error_no_correction_pct,spread_fitted_ms,spread_archived_ms,spread_none_ms,at_bound,phase_residual_delay_ms_median,converged,damping_grid_gain_errors_pct,recommended
+x,20.85,0.55,1.0552,0.364,8.938,5.236,4.112,4.168,4.362,False,-3.266,True,0.250:0.24 0.400:0.22 0.550:0.36 0.707:5.27 0.900:6.75 1.200:9.56,fitted
+y,21.7,0.25,1.1269,0.574,2.008,11.264,8.345,8.308,8.552,False,0.479,True,0.250:0.57 0.400:0.41 0.550:3.43 0.707:11.29 0.900:12.68 1.200:15.31,archived
+z,27.15,0.707,0.9986,0.271,15.117,0.464,2.99,2.856,3.198,False,-3.215,True,0.250:2.45 0.400:1.91 0.550:1.24 0.707:0.27 0.900:1.46 1.200:4.43,fitted

@@ -8,29 +8,67 @@
        The arm's feedback is in base_link and cannot see this; measure the end
        effector in world on /ee_pose_ground_truth. -->
 
-  <arg name="axis"      default="y"    doc="x, y, z or r"/>
-  <arg name="amplitude" default="0.02" doc="peak excursion, m or rad"/>
-  <arg name="frequency" default="1.0"  doc="Hz"/>
-  <arg name="duration"  default="20.0" doc="s, 0 for no limit"/>
-  <arg name="ramp"      default="1.0"  doc="s, raised cosine in and out"/>
-  <arg name="base_response_frequency" default="20.61"
-       doc="Hz, the gantry velocity loop the published acceleration is corrected for. 0 publishes the command as asked."/>
-  <arg name="base_response_damping"   default="0.25" doc="its damping ratio"/>
+  <!-- Two waveforms. Leave `config` empty for the single tone the arguments
+       below describe, or point it at a multisine YAML - see
+       config/gantry_multisine.yaml for one axis and
+       config/gantry_multisine_xyz.yaml for all three - and the file then
+       carries the whole waveform, including the duration, the ramps, the
+       publish rate and the displacement/velocity/acceleration/jerk limits.
+       The single-tone arguments are not passed to the node at all in that
+       case, so nothing silently half-applies:
+
+         roslaunch sim_bringup gantry_disturbance.launch \
+             config:='$(find sim_bringup)/config/gantry_multisine_xyz.yaml'
+  -->
+  <arg name="config" default="" doc="path to a multisine YAML; empty selects the single tone"/>
+  <arg name="six_dof_gantry" default="false" doc="match the six_dof_gantry argument used by the simulation bringup"/>
+  <arg name="on_exceed" default=""
+       doc="error, scale or warn, overriding the multisine file's. Empty uses the file's."/>
+
+  <arg name="axis"      default="y"    doc="single tone: x, y, z or r"/>
+  <arg name="amplitude" default="0.02" doc="single tone: peak excursion, m or rad"/>
+  <arg name="frequency" default="1.0"  doc="single tone: Hz"/>
+  <arg name="duration"  default="20.0" doc="single tone: s, 0 for no limit"/>
+  <arg name="ramp"      default="1.0"  doc="single tone: s, raised cosine in and out"/>
+  <arg name="rate"      default="200.0" doc="single tone: Hz, how often to publish"/>
+  <!-- The gantry velocity loops the published acceleration is corrected for.
+       Left empty, multisine uses the per-axis identification from
+       docs/experiments/multisine_xyz and the single tone uses its original
+       20.61 Hz / 0.25 model. Pass one number for all axes, a YAML list
+       of three in x, y, z order to set them apart, or 0 to publish the
+       command as asked:
+
+         base_response_frequency:=0
+         base_response_frequency:="[31.5, 20.61, 48.0]"
+  -->
+  <arg name="base_response_frequency" default=""
+       doc="Hz: one number for all three axes, a list of three in x/y/z order, or 0 for no correction. Empty uses the selected waveform's default."/>
+  <arg name="base_response_damping"   default="" doc="their damping ratios, same shape"/>
 
   <rosparam file="$(find sim_bringup)/config/gantry_velocity_controller.yaml"
-            command="load"/>
-
+            command="load" unless="$(arg six_dof_gantry)"/>
   <node name="gantry_controller_spawner" pkg="controller_manager" type="spawner"
+        unless="$(arg six_dof_gantry)"
         respawn="false" output="screen" args="gantry_velocity_controller"/>
 
   <node name="gantry_disturbance" pkg="sim_bringup" type="gantry_disturbance.py"
         respawn="false" output="screen" required="true">
-    <param name="axis"      value="$(arg axis)"/>
-    <param name="amplitude" value="$(arg amplitude)"/>
-    <param name="frequency" value="$(arg frequency)"/>
-    <param name="duration"  value="$(arg duration)"/>
-    <param name="ramp"      value="$(arg ramp)"/>
-    <param name="base_response_frequency" value="$(arg base_response_frequency)"/>
-    <param name="base_response_damping"   value="$(arg base_response_damping)"/>
+    <param name="config"    value="$(arg config)"/>
+    <param name="six_dof_gantry" value="$(arg six_dof_gantry)"/>
+    <param name="on_exceed" value="$(arg on_exceed)"/>
+    <param name="axis"      value="$(arg axis)"      unless="$(eval arg('config') != '')"/>
+    <param name="amplitude" value="$(arg amplitude)" unless="$(eval arg('config') != '')"/>
+    <param name="frequency" value="$(arg frequency)" unless="$(eval arg('config') != '')"/>
+    <param name="duration"  value="$(arg duration)"  unless="$(eval arg('config') != '')"/>
+    <param name="ramp"      value="$(arg ramp)"      unless="$(eval arg('config') != '')"/>
+    <param name="rate"      value="$(arg rate)"      unless="$(eval arg('config') != '')"/>
+    <!-- rosparam rather than param, so a list arrives as a list rather than
+         as the string "[a, b, c]". Inside the node tag, so these land in its
+         private namespace. Omitted entirely when the arg is empty, which is
+         what lets the node fall back to its own per-axis default. -->
+    <rosparam param="base_response_frequency" subst_value="true"
+              if="$(eval arg('base_response_frequency') != '')">$(arg base_response_frequency)</rosparam>
+    <rosparam param="base_response_damping" subst_value="true"
+              if="$(eval arg('base_response_damping') != '')">$(arg base_response_damping)</rosparam>
   </node>
 </launch>

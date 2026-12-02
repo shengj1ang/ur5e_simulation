@@ -1,0 +1,26 @@
+# Mixed motion test at small excursions. All phases are randomized per axis.
+# Delete the translation axes block for pure rotation, or keep only the
+# desired entries in rotation.axes to exercise one or two rotation joints.
+type: multisine
+duration: 6.0
+ramp_up: 1.0
+ramp_down: 1.0
+rate: 200.0
+seed: 60241
+normalisation: peak
+on_exceed: error
+
+# Position, velocity, acceleration and jerk in m, m/s, m/s^2 and m/s^3.
+axes:
+  x: {amplitude: 0.006, frequencies: [0.50, 1.25]}
+  y: {amplitude: 0.006, frequencies: [0.75, 1.50]}
+  z: {amplitude: 0.006, frequencies: [1.00, 1.75]}
+
+# The same quantities for joint angles, in rad and derivatives in seconds.
+# All tone frequencies are in Hz.
+rotation:
+  limits: {displacement: 0.03, velocity: 0.30, acceleration: 3.0, jerk: 36.0}
+  axes:
+    roll:  {amplitude: 0.008, frequencies: [0.625, 1.125]}
+    pitch: {amplitude: 0.008, frequencies: [0.875, 1.375]}
+    yaw:   {amplitude: 0.008, frequencies: [1.125, 1.625]}

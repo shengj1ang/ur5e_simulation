@@ -1,0 +1,102 @@
+# A random-phase multisine base disturbance on one gantry axis.
+#
+# This is the default configuration for gantry_disturbance.launch's multisine
+# mode, and reproduces the excitation every result in
+# docs/experiments/inertia_mapping_200hz and docs/inertial_feedforward_report.html
+# was measured against: 13 tones from 0.5 to 8 Hz, 20 mm peak displacement,
+# 8 s of steady excitation with 1 s ramps. The one deliberate difference is
+# the envelope - see `envelope` below.
+#
+#   roslaunch sim_bringup gantry_disturbance.launch \
+#       config:='$(find sim_bringup)/config/gantry_multisine.yaml'
+#
+# Every key is documented in sim/sim_bringup/scripts/multisine.py. Units are
+# SI: metres, seconds, hertz, radians, and m/s, m/s^2, m/s^3 for the limits.
+# Copy this file and edit the copy for a one-off run rather than editing it in
+# place, so that what the archived results were taken with stays readable.
+
+# ---------------------------------------------------------------------------
+# Timing. The run is ramp_up + duration + ramp_down long, and the node stops
+# itself at the end.
+# ---------------------------------------------------------------------------
+duration: 8.0          # s, the steady part, the window an analysis fits over
+ramp_up: 1.0           # s
+ramp_down: 1.0         # s
+rate: 200.0            # Hz, how often velocity and acceleration are published
+
+# septic: position, velocity, acceleration AND jerk all start and stop at
+# zero. This is the default here because jerk is one of the limits below, and
+# a jerk limit means nothing if the start itself steps the jerk.
+#
+# Use `quintic` to reproduce an archived run exactly: that is the window
+# bench.window() applies, and it steps the jerk at the start by
+# 60*s(0)/ramp_up^3. The two differ only inside the ramps; over the steady
+# window every archived analysis fits, they are identical.
+envelope: septic
+
+# ---------------------------------------------------------------------------
+# Amplitude
+#
+# peak: `amplitude` is the peak excursion of the steady waveform, which is how
+# the archived 20 mm and 30 mm disturbances are specified. `rms` instead makes
+# it the RMS; `none` takes each axis' `weights` as metres directly.
+# ---------------------------------------------------------------------------
+normalisation: peak
+normalisation_samples: 8000     # grid the peak is taken on, over [0, duration]
+
+# ---------------------------------------------------------------------------
+# Phases
+#
+# Each enabled axis draws its tones' phases from its own stream, derived from
+# this seed and the axis' index. Changing one axis therefore cannot move
+# another axis' waveform, and the same file always gives the same run. Give an
+# axis its own `seed` to pin it independently of this one, or a `phase` list
+# to fix its phases outright.
+#
+# 412195 is pid_tuning.VALIDATION_SEED, the seed the archived gain validation
+# and the inertia switch comparison used.
+# ---------------------------------------------------------------------------
+seed: 412195
+
+# ---------------------------------------------------------------------------
+# Limits, on the peak |p|, |p'|, |p''| and |p'''| of each enabled axis over
+# the whole run, ramps included. Defaults - and where they come from - are in
+# multisine.DEFAULT_LIMITS; they are repeated here so that a run's
+# configuration says what it was bounded by. `null` switches one off.
+#
+# on_exceed: error refuses to start, so a mistyped amplitude is caught before
+# anything moves. `scale` shrinks the offending axis to fit and logs by how
+# much - useful while exploring, but then the achieved peak is no longer
+# `amplitude` and anything comparing runs has to read the factor. `warn`
+# reports and runs anyway.
+# ---------------------------------------------------------------------------
+limits:
+  displacement: 0.040   # m
+  velocity: 0.90        # m/s
+  acceleration: 30.0    # m/s^2
+  jerk: 950.0           # m/s^3
+on_exceed: error
+
+# ---------------------------------------------------------------------------
+# The axes. An axis with settings runs; one with none, or with
+# `enabled: false`, does not. x, y and z are the gantry's three prismatic
+# joints and, because every joint between world and base_link has rpy 0, also
+# world X, Y and Z. r_joint is rotational and is not this generator's business.
+#
+# For two axes at once, give a second axis an amplitude. For all three, give
+# all three - see gantry_multisine_xyz.yaml.
+# ---------------------------------------------------------------------------
+axes:
+  y:
+    amplitude: 0.020    # m peak
+    # The validated band. Leaving `frequencies` out gives exactly this list.
+    frequencies: [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0]
+    # Relative per-tone amplitudes before normalisation. Left out, they are
+    # 1/(1 + (f/rolloff_hz)^2) with rolloff_hz 4.0, which is what the archived
+    # runs used: flat weights would put nearly all of the acceleration in the
+    # top of the band, since a tone's acceleration goes as f^2 at fixed
+    # displacement.
+    # weights: [...]
+    # rolloff_hz: 4.0
+    phase: random
+    # seed: 412195

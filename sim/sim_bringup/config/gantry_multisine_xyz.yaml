@@ -1,0 +1,67 @@
+# A random-phase multisine on all three gantry translation axes at once.
+#
+#   roslaunch sim_bringup gantry_disturbance.launch \
+#       config:='$(find sim_bringup)/config/gantry_multisine_xyz.yaml'
+#
+# Everything is documented in gantry_multisine.yaml and in
+# sim/sim_bringup/scripts/multisine.py; only what differs is commented here.
+#
+# Two axes rather than three: delete an axis below, or give it
+# `enabled: false` to keep its settings on record while taking it out of the
+# run. Any pair works - the axes are independent, and each draws its phases
+# from its own stream, so x+y, x+z and y+z are the same thing with one axis
+# left out.
+
+duration: 8.0
+ramp_up: 1.0
+ramp_down: 1.0
+rate: 200.0
+envelope: septic
+normalisation: peak
+normalisation_samples: 8000
+
+# One seed for the run; each axis derives its own stream from it and its
+# index. Different from gantry_multisine.yaml's on purpose, so that a
+# three-axis run is not accidentally compared against a single-axis one that
+# happens to share x's phases.
+seed: 904131
+
+limits:
+  displacement: 0.040
+  velocity: 0.90
+  acceleration: 30.0
+  jerk: 950.0
+on_exceed: error
+
+# 12 mm per axis rather than the 20 mm a single-axis run uses.
+#
+# The limits above are per axis, and 20 mm on each would pass them; the reason
+# for 12 mm is the *resultant*. Three independent 20 mm axes put a peak
+# Euclidean excursion of around 30 mm into the base, past the 30 mm that is
+# the largest single-axis stroke anything here has been measured at, and the
+# arm's reaction is what is being excited. At 12 mm each, with these bands and
+# this seed, the resultant peaks at 15.5 mm, 0.275 m/s, 8.78 m/s^2 and
+# 299 m/s^3 - the node logs those figures under `norm:` at startup, and
+# `python3 multisine.py <this file>` prints them without running Gazebo, so a
+# changed seed or band can be checked before a run. That keeps a
+# three-axis run inside the stroke the gantry velocity-loop correction
+# (gantry_disturbance.BaseResponse) and the per-axis inertia weights in
+# sim_pid_control/config/sim_vel_controller.yaml were identified over.
+#
+# Raise all three together once a three-axis run has been characterised; that
+# is a deliberate step past validated ground, not a default.
+#
+# The bands differ per axis on purpose. Identification wants the axes
+# separable, and three axes sharing one frequency grid are only separable
+# through their phases; interleaving the grids separates them tone by tone, so
+# a fit at 0.5 Hz sees X alone. Together they still cover 0.5 to 8 Hz.
+axes:
+  x:
+    amplitude: 0.012
+    frequencies: [0.5, 1.5, 2.5, 4.0, 5.5, 7.0]
+  y:
+    amplitude: 0.012
+    frequencies: [0.75, 1.75, 3.0, 4.5, 6.0, 7.5]
+  z:
+    amplitude: 0.012
+    frequencies: [1.0, 2.0, 3.5, 5.0, 6.5, 8.0]

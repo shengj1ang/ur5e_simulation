@@ -21,7 +21,8 @@
 
     <!-- Faster base state updates reduce delay in world-frame PID control. -->
     <arg name="base_pose_update_rate" default="200.0"/>
-    <arg name="model" default="$(find xacro)/xacro '$(find sim_description)/urdf/xacro/main.xacro' base_pose_update_rate:=$(arg base_pose_update_rate)" />
+    <arg name="six_dof_gantry" default="false"/>
+    <arg name="model" default="$(find xacro)/xacro '$(find sim_description)/urdf/xacro/main.xacro' base_pose_update_rate:=$(arg base_pose_update_rate) six_dof_gantry:=$(arg six_dof_gantry)" />
 
     <!-- Run a python script to the send a service call to gazebo_ros to spawn a URDF robot -->
     <!-- Joint-level PID gains for gazebo_ros_control. These must be on the
@@ -32,6 +33,17 @@
     <arg name="joint_pid_gains" default="true"/>
     <rosparam file="$(find sim_bringup)/config/gazebo_joint_pid_gains.yaml"
               command="load" if="$(arg joint_pid_gains)"/>
+    <rosparam file="$(find sim_bringup)/config/gantry_velocity_controller_6dof.yaml"
+              command="load" if="$(arg six_dof_gantry)"/>
+    <!-- Yaw and shoulder_pan share a lightly loaded relative mode when yaw
+         is position-controlled. Keep the four-axis and kinematic arm modes. -->
+    <rosparam param="gazebo_ros_control/pid_gains/shoulder_pan_joint"
+              if="$(eval arg('six_dof_gantry') and arg('joint_pid_gains'))">
+        {p: 600.0, i: 0.0, d: 18.0, i_clamp: 0.0}
+    </rosparam>
+    <node if="$(arg six_dof_gantry)" name="gantry_six_dof_controller_spawner"
+          pkg="controller_manager" type="spawner" output="screen"
+          args="gantry_velocity_controller gantry_attitude_controller"/>
 
     <node name="urdf_spawner" pkg="gazebo_ros" type="spawn_model" respawn="false" output="screen"
     args="-urdf -model sim -param robot_description
@@ -48,6 +60,8 @@
     <include file="$(find sim_moveit_config)/launch/sim_bringup_moveit.launch"/>
     <!-- Apply the selected model after MoveIt loads its default description. -->
     <param name="robot_description" command="$(arg model)" />
+    <node if="$(arg six_dof_gantry)" name="gantry_base_motion_state" pkg="sim_bringup"
+          type="base_motion_state.py" output="screen" />
     <!-- machine_tool_control does not ship with this repository. The include is
          opt-in so that bringup works in a plain checkout; pass
          use_machine_tool:=true once that package is in your workspace. -->

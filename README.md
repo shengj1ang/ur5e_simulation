@@ -364,6 +364,10 @@ and `gantry_disturbance.launch` produces it on purpose:
 roslaunch sim_bringup gantry_disturbance.launch axis:=y amplitude:=0.02 frequency:=1.0
 ```
 
+The random-phase multisine experiments support combined XYZ translation and
+an optional six-axis base. See the [six-axis disturbance guide](docs/experiments/multisine_xyz/six_dof.md)
+for configuration, reference frames and verification commands.
+
 It loads a velocity controller for the four gantry axes — nothing else in this
 repository drives them — and drives one sinusoidally, ramped in and out. The
 quantity to watch is the end effector in **world**, on `/ee_pose_ground_truth`:

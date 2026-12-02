@@ -1,0 +1,4 @@
+signal,samples,mean_s,median_s,p95_s,p999_s,max_s,ideal_s,comment
+base_state_age_s,28379,0.006443,0.006,0.009,0.013,0.021,0.0025,half a publish interval at the configured rate
+arm_state_age_s,28379,0.007866,0.009,0.013,0.016,0.022,0.004,half a publish interval at the configured rate
+control_period_s,28379,0.004,0.004,0.005,0.008,0.012,0.004,the configured 250 Hz PID period
