@@ -23,6 +23,15 @@ Groups:
   learned   the small network's prediction, turned into an acceleration. See
             inference.Predictor for how, and for why that is a derived quantity
             rather than something the network was trained to emit.
+  dynamics  the explicit route: the same commanded acceleration through the
+            rigid-body model of the gantry instead of a fitted velocity loop -
+            the Y axis' moving mass and force limit from the URDF, no damping
+            because the description configures none, and one resonance and one
+            transport delay identified on the offline training runs. See
+            dynamics_feedforward.py. `dynamics_calibrated` adds the one gain
+            and one delay the offline baseline gets, and `dynamics_ridge` puts
+            the learned residual on top of it, which is the plan's
+            explicit-plus-residual comparison.
 
 Three groups exist to take the first run of this apart. It found `learned`
 giving up nearly the whole benefit of the feedforward, which a table of tool
@@ -97,6 +106,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dataset      # noqa: E402
 import profiles     # noqa: E402
 from acceleration_model import AccelerationModel   # noqa: E402
+from dynamics_feedforward import DynamicsResponse   # noqa: E402
 from inference import Predictor   # noqa: E402
 
 ARM = "sim_cartesian_velocity_controller_sim"
@@ -122,6 +132,18 @@ SETTLE = 2.0
 GROUPS = ("none", "deployed", "aligned", "learned",
           "truth", "learned_centred", "deployed_lead")
 ACCELERATION_GROUPS = ("accel_ridge", "accel_mlp", "accel_timed")
+# The explicit route. Each one is a DynamicsResponse in place of BaseResponse,
+# so they go through the same command-shift and publish path as the fitted
+# filter; `dynamics_ridge` additionally carries the residual on top, which is
+# the acceleration-group path with this estimate underneath it.
+DYNAMICS_GROUPS = ("dynamics", "dynamics_calibrated", "dynamics_timed",
+                   "dynamics_ridge")
+# Which checkpoint each one reads. The ridge group rides on the uncalibrated
+# estimate, because that is the series its residual was fitted against.
+DYNAMICS_SOURCE = {"dynamics": "model_dynamics.json",
+                   "dynamics_calibrated": "model_dynamics_calibrated.json",
+                   "dynamics_timed": "model_dynamics_timed.json",
+                   "dynamics_ridge": "model_dynamics.json"}
 # The lead the network's derived acceleration carries, in samples at RATE: the
 # forward difference over one 25 ms horizon estimates the mean acceleration
 # across it, which lands half a horizon ahead of now. `deployed_lead` is given
@@ -480,7 +502,12 @@ class Trial:
         predictor = None
         acceleration_model = None
         centred = False
-        if group in ACCELERATION_GROUPS:
+        if group in DYNAMICS_GROUPS:
+            filt = DynamicsResponse.load(self.models_dir / DYNAMICS_SOURCE[group])
+            if group == "dynamics_ridge":
+                acceleration_model = AccelerationModel(
+                    self.models_dir / "model_dynamics_ridge.json")
+        elif group in ACCELERATION_GROUPS:
             filt = BaseResponse(20.61, 0.25)
             acceleration_model = AccelerationModel(self.models_dir / ("model_%s.json" % group))
         elif group == "deployed":
@@ -685,7 +712,8 @@ def main():
             parser.error("unknown conditions: " + ", ".join(sorted(unknown)))
         catalogue = {k: v for k, v in catalogue.items()
                      if k in requested}
-    groups = [g for g in args.groups.split(",") if g in GROUPS + ACCELERATION_GROUPS]
+    groups = [g for g in args.groups.split(",")
+              if g in GROUPS + ACCELERATION_GROUPS + DYNAMICS_GROUPS]
     assert catalogue and groups, "nothing to run"
 
     with (Path(args.models) / "second-order-fits.json").open() as stream:

@@ -13,7 +13,14 @@ import models
 import profiles
 
 
-def replay(root, row, session, checkpoint):
+def align(root, row, session):
+    """One archived trial on its own time base, with the disturbance start recovered.
+
+    Everything a replay needs that does not depend on which model is being
+    replayed: the published series, the measurements, the planned waveform on a
+    grid, and the offset between the two. calibrate_dynamics.py replays a
+    different estimator over the same trials and shares this.
+    """
     condition = dict(session["conditions"][row["condition"]])
     condition.pop("seen", None)
     duration = condition["duration"]
@@ -37,6 +44,17 @@ def replay(root, row, session, checkpoint):
     # Recover the exact disturbance start from the published mathematical
     # baseline before rebuilding the command component of the network input.
     offset = minimize_scalar(replay_error, bounds=(-0.015, 0.015), method="bounded").x
+    return dict(times=times, nominal=nominal, base=base, measured=measured,
+                relative=relative, grid=grid, planned=planned, offset=offset,
+                settled=settled, duration=duration)
+
+
+def replay(root, row, session, checkpoint):
+    piece = align(root, row, session)
+    times, nominal, base = piece["times"], piece["nominal"], piece["base"]
+    measured, settled = piece["measured"], piece["settled"]
+    grid, planned, relative, offset = (piece["grid"], piece["planned"],
+                                       piece["relative"], piece["offset"])
     command = np.interp(relative + offset, grid, planned)
     observation = np.clip(np.searchsorted(base[:, 0], times + 1e-8, side="right") - 1, 0, len(base)-1)
     estimator = AccelerationModel(checkpoint)

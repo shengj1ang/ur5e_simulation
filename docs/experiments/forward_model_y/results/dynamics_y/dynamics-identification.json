@@ -1,0 +1,347 @@
+{
+ "description": {
+  "moving_mass": 42.76080000000003,
+  "force_limit": 2000.0,
+  "load_mass_bounds": [
+   4.0,
+   21.760799999999996
+  ],
+  "gantry_matrix": [
+   [
+    52.760799999999996,
+    0.0,
+    0.0,
+    -1.667970345387
+   ],
+   [
+    0.0,
+    42.760799999999996,
+    0.0,
+    1.921304499231328
+   ],
+   [
+    0.0,
+    0.0,
+    32.760799999999996,
+    0.0
+   ],
+   [
+    -1.667970345387,
+    1.921304499231328,
+    0.0,
+    1.0610161928151893
+   ]
+  ],
+  "gravity_on_axis": 0.0,
+  "cross_terms": {
+   "x_joint": 0.0,
+   "z_joint": 0.0,
+   "r_joint": 1.921304499231328
+  },
+  "urdf": "/home/administrator/ur5e_sim_ws/experiment_results/dynamics_y/expanded.urdf",
+  "pose": "init"
+ },
+ "fits": {
+  "deployed": {
+   "frequency": 20.61,
+   "damping": 0.25,
+   "delay": 0.0,
+   "delay_ms": 0.0,
+   "free": [],
+   "velocity_rmse": 0.0005979312700108548,
+   "validation_velocity_rmse": 0.0004194032515302864
+  },
+  "undamped": {
+   "frequency": 20.740895954132082,
+   "damping": 0.0,
+   "delay": 0.0,
+   "velocity_rmse": 0.0076780438966989615,
+   "free": [
+    "frequency"
+   ],
+   "iterations": 18,
+   "success": true,
+   "delay_ms": 0.0,
+   "validation_velocity_rmse": 0.0053510248620806024
+  },
+  "undamped_delayed": {
+   "frequency": 20.74073223786585,
+   "damping": 0.0,
+   "delay": 0.7536733832331467,
+   "velocity_rmse": 0.005861007226291213,
+   "free": [
+    "frequency",
+    "delay"
+   ],
+   "iterations": 78,
+   "success": true,
+   "delay_ms": 3.768366916165734,
+   "validation_velocity_rmse": 0.0027072867117323303
+  },
+  "damped_delayed": {
+   "frequency": 18.500395572598094,
+   "damping": 0.3004373757720106,
+   "delay": -0.24799012663356237,
+   "velocity_rmse": 0.0003360758513071963,
+   "free": [
+    "frequency",
+    "damping",
+    "delay"
+   ],
+   "iterations": 241,
+   "success": true,
+   "delay_ms": -1.2399506331678118,
+   "validation_velocity_rmse": 0.0002812235635985479
+  }
+ },
+ "chosen": "damped_delayed",
+ "model": {
+  "moving_mass_kg": 42.76080000000003,
+  "resonance_hz": 18.500395572598094,
+  "damping": 0.3004373757720106,
+  "delay_samples": -0.24799012663356237,
+  "delay_ms": -1.2399506331678118,
+  "force_limit_n": 2000.0,
+  "acceleration_limit_mps2": 46.77180969486068,
+  "load_mass_bounds_kg": [
+   4.0,
+   21.760799999999996
+  ],
+  "stiffness_bounds_n_per_m": [
+   54048.26497894791,
+   294033.3711384724
+  ],
+  "output_low_pass_hz": 35.0,
+  "output_gain": 1.0,
+  "rate_hz": 200.0,
+  "urdf": "/home/administrator/ur5e_sim_ws/experiment_results/dynamics_y/expanded.urdf",
+  "pose": "init"
+ },
+ "calibrated": {
+  "moving_mass_kg": 42.76080000000003,
+  "resonance_hz": 18.500395572598094,
+  "damping": 0.3004373757720106,
+  "delay_samples": -0.24799012663356237,
+  "delay_ms": -1.2399506331678118,
+  "force_limit_n": 2000.0,
+  "acceleration_limit_mps2": 46.77180969486068,
+  "load_mass_bounds_kg": [
+   4.0,
+   21.760799999999996
+  ],
+  "stiffness_bounds_n_per_m": [
+   54048.26497894791,
+   294033.3711384724
+  ],
+  "output_low_pass_hz": 35.0,
+  "output_gain": 1.0021033492907763,
+  "rate_hz": 200.0,
+  "urdf": "/home/administrator/ur5e_sim_ws/experiment_results/dynamics_y/expanded.urdf",
+  "pose": "init"
+ },
+ "residual": {
+  "penalty": 1e-05,
+  "validation_rmse_mps2": 0.018152847128912172
+ },
+ "filtered_baseline": {
+  "delay_s": 0.0004999999999999996,
+  "gain": 1.0062666552816626,
+  "low_pass_hz": 35.0
+ },
+ "pooled_acceleration_rmse": {
+  "deployed": {
+   "all 18 test runs": 0.120751044060983,
+   "13 without the repeat": 0.12378942313375874,
+   "4 held-out chirps": 0.1325245534899576
+  },
+  "filtered_second_order": {
+   "all 18 test runs": 0.04128309440754197,
+   "13 without the repeat": 0.04458428436894528,
+   "4 held-out chirps": 0.027281887689587787
+  },
+  "dynamics_plant": {
+   "all 18 test runs": 0.11173149992393613,
+   "13 without the repeat": 0.11469311909372264,
+   "4 held-out chirps": 0.12194567681347684
+  },
+  "dynamics": {
+   "all 18 test runs": 0.03773245027126874,
+   "13 without the repeat": 0.04127238130562279,
+   "4 held-out chirps": 0.02087679753336208
+  },
+  "dynamics_calibrated": {
+   "all 18 test runs": 0.03781454358450846,
+   "13 without the repeat": 0.04131254019923215,
+   "4 held-out chirps": 0.02079355648574109
+  },
+  "dynamics_ridge": {
+   "all 18 test runs": 0.02907714140681902,
+   "13 without the repeat": 0.03180459824918035,
+   "4 held-out chirps": 0.01927090902604994
+  },
+  "accel_ridge": {
+   "all 18 test runs": 0.028308423351028036,
+   "13 without the repeat": 0.031108980089925426,
+   "4 held-out chirps": 0.0186544144021501
+  },
+  "accel_timed": {
+   "all 18 test runs": 0.1446979745158595,
+   "13 without the repeat": 0.14944437707519753,
+   "4 held-out chirps": 0.15661662813368446
+  }
+ },
+ "checks": {
+  "peak_required_force_n": 314.1316061866896,
+  "force_limit_n": 2000.0,
+  "saturation_margin": 6.366758265041921,
+  "amplitude_independence": [
+   {
+    "frequency_hz": 0.5,
+    "low_command": 0.10000000000000016,
+    "high_command": 0.3000000000000001,
+    "low_gain": 1.0006522457668308,
+    "high_gain": 1.0007010743442484,
+    "difference": 4.882857741761448e-05
+   },
+   {
+    "frequency_hz": 1.0,
+    "low_command": 0.09999999999999992,
+    "high_command": 0.2999999999999995,
+    "low_gain": 1.0023370408566246,
+    "high_gain": 1.0023283798649802,
+    "difference": 8.660991644315885e-06
+   },
+   {
+    "frequency_hz": 1.5,
+    "low_command": 0.09999999999999992,
+    "high_command": 0.3000000000000006,
+    "low_gain": 1.0048848727419164,
+    "high_gain": 1.004875030300231,
+    "difference": 9.842441685448122e-06
+   },
+   {
+    "frequency_hz": 2.0,
+    "low_command": 0.10000000000000005,
+    "high_command": 0.29999999999999993,
+    "low_gain": 1.0089081935526139,
+    "high_gain": 1.008491457918935,
+    "difference": 0.00041673563367883304
+   },
+   {
+    "frequency_hz": 3.0,
+    "low_command": 0.07069999999999994,
+    "high_command": 0.2121999999999999,
+    "low_gain": 1.02025196017811,
+    "high_gain": 1.0201838979758602,
+    "difference": 6.806220224975235e-05
+   },
+   {
+    "frequency_hz": 3.5,
+    "low_command": 0.060600000000000084,
+    "high_command": 0.18189136353359492,
+    "low_gain": 1.028152551134708,
+    "high_gain": 1.02878893574213,
+    "difference": 0.0006363846074219914
+   },
+   {
+    "frequency_hz": 4.0,
+    "low_command": 0.053100000000000015,
+    "high_command": 0.15915494309189548,
+    "low_gain": 1.0383194664933946,
+    "high_gain": 1.035627736227728,
+    "difference": 0.002691730265666603
+   },
+   {
+    "frequency_hz": 5.0,
+    "low_command": 0.04240000000000001,
+    "high_command": 0.12730000000000016,
+    "low_gain": 1.0568208813196134,
+    "high_gain": 1.058493799390678,
+    "difference": 0.0016729180710646219
+   },
+   {
+    "frequency_hz": 6.0,
+    "low_command": 0.03540000000000011,
+    "high_command": 0.10609999999999999,
+    "low_gain": 1.086776164989591,
+    "high_gain": 1.0906247292929048,
+    "difference": 0.0038485643033137062
+   },
+   {
+    "frequency_hz": 8.0,
+    "low_command": 0.026500000000000006,
+    "high_command": 0.0795774715459476,
+    "low_gain": 1.1742356880572506,
+    "high_gain": 1.1662610378812965,
+    "difference": 0.007974650175954112
+   }
+  ],
+  "gain_only_family": [
+   {
+    "damping": 0.0,
+    "resonance_hz": 21.019999999999808,
+    "gain_rms_error": 0.0017126911320325552,
+    "phase_at_8hz_deg": 0.0,
+    "whole_run_velocity_rmse": 0.02159567040007688
+   },
+   {
+    "damping": 0.05,
+    "resonance_hz": 20.95999999999981,
+    "gain_rms_error": 0.001719099876594741,
+    "phase_at_8hz_deg": -2.558065385491884,
+    "whole_run_velocity_rmse": 0.004383125299779653
+   },
+   {
+    "damping": 0.1,
+    "resonance_hz": 20.779999999999813,
+    "gain_rms_error": 0.0017398938181769981,
+    "phase_at_8hz_deg": -5.165207523404936,
+    "whole_run_velocity_rmse": 0.003215114083600467
+   },
+   {
+    "damping": 0.15000000000000002,
+    "resonance_hz": 20.47999999999982,
+    "gain_rms_error": 0.0017811920312859454,
+    "phase_at_8hz_deg": -7.873421199089697,
+    "whole_run_velocity_rmse": 0.0021905527164438545
+   },
+   {
+    "damping": 0.2,
+    "resonance_hz": 20.03999999999983,
+    "gain_rms_error": 0.001854195409048303,
+    "phase_at_8hz_deg": -10.755296453767373,
+    "whole_run_velocity_rmse": 0.0011844664472020574
+   },
+   {
+    "damping": 0.25,
+    "resonance_hz": 19.44999999999984,
+    "gain_rms_error": 0.0019819299925644177,
+    "phase_at_8hz_deg": -13.903091030171629,
+    "whole_run_velocity_rmse": 0.0004410541322051981
+   },
+   {
+    "damping": 0.30000000000000004,
+    "resonance_hz": 18.699999999999857,
+    "gain_rms_error": 0.002209797448814535,
+    "phase_at_8hz_deg": -17.442025471483824,
+    "whole_run_velocity_rmse": 0.0013040684686878195
+   },
+   {
+    "damping": 0.35000000000000003,
+    "resonance_hz": 17.759999999999877,
+    "gain_rms_error": 0.002629168448817985,
+    "phase_at_8hz_deg": -21.582805111420154,
+    "whole_run_velocity_rmse": 0.0026591670103084204
+   },
+   {
+    "damping": 0.4,
+    "resonance_hz": 16.5699999999999,
+    "gain_rms_error": 0.0034482630633144154,
+    "phase_at_8hz_deg": -26.73145674528356,
+    "whole_run_velocity_rmse": 0.004338241470339262
+   }
+  ],
+  "worst_gain_difference": 0.007974650175954112,
+  "damping_when_free": 0.3004373757720106
+ }
+}

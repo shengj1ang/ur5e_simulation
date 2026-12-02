@@ -178,6 +178,12 @@ millimetres and metres per second.
 
 The direct acceleration and history-only retraining results, plots and
 reproduction commands are in [the follow-up report](results/acceleration_v2/README.md).
+The explicit rigid-body route - the plan's stage 4, where the gantry's mass,
+force limit and friction come from the URDF and only a resonance, a damping and
+an alignment are identified - is in [the dynamics report](results/dynamics_y/README.md).
+It reaches the learned residual's offline accuracy with three fitted numbers,
+and once its output timing is calibrated the same way, a larger closed-loop
+improvement: 12.5 % of tool RMS at 5 Hz, on five pairs out of five.
 
 [`results/RESULTS.md`](results/RESULTS.md), with the tables as CSV and the
 figures as PNG and SVG beside it. The short version:
@@ -249,4 +255,10 @@ the jitter into millimetres.
 | `closed_loop.launch`, `closed_loop.py`, `run_closed_loop.sh` | the paired end-effector trials |
 | `base_imu.xacro` | the deployed description plus a read-only source of the base's own acceleration, for the ceiling group |
 | `closed_loop_analysis.py` | pairing, the error tables and the closed-loop figures |
+| `dynamics.py` | the rigid-body model of the gantry and the arm it carries, from the expanded URDF |
+| `dynamics_feedforward.py` | the explicit feedforward: the plant, its output stage, online and offline |
+| `train_dynamics.py` | identification, the identifiable range, and the held-out comparison |
+| `calibrate_dynamics.py` | the explicit model's output timing, fitted on archived trials |
+| `plot_dynamics.py` | the frequency response, the held-out errors and the traces |
+| `test_dynamics.py` | the rigid-body checks and the feedforward's online/offline equality |
 | `video_*.{py,sh}` | the side-by-side recording |

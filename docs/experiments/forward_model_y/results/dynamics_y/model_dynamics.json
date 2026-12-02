@@ -1,0 +1,22 @@
+{
+ "moving_mass_kg": 42.76080000000003,
+ "resonance_hz": 18.500395572598094,
+ "damping": 0.3004373757720106,
+ "delay_samples": -0.24799012663356237,
+ "delay_ms": -1.2399506331678118,
+ "force_limit_n": 2000.0,
+ "acceleration_limit_mps2": 46.77180969486068,
+ "load_mass_bounds_kg": [
+  4.0,
+  21.760799999999996
+ ],
+ "stiffness_bounds_n_per_m": [
+  54048.26497894791,
+  294033.3711384724
+ ],
+ "output_low_pass_hz": 35.0,
+ "output_gain": 1.0,
+ "rate_hz": 200.0,
+ "urdf": "/home/administrator/ur5e_sim_ws/experiment_results/dynamics_y/expanded.urdf",
+ "pose": "init"
+}

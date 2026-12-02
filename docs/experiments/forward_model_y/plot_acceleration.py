@@ -20,11 +20,19 @@ LABELS = {
     "accel_ridge": "Direct acceleration, ridge",
     "accel_mlp": "Direct acceleration, MLP",
     "accel_timed": "Direct acceleration, timing calibrated",
+    "dynamics": "Rigid-body model",
+    "dynamics_plant": "Rigid-body model, no output stage",
+    "dynamics_calibrated": "Rigid-body model, calibrated output",
+    "dynamics_timed": "Rigid-body model, timing calibrated",
+    "dynamics_ridge": "Rigid-body model + ridge residual",
 }
 COLOURS = {
     "deployed": "#b8323e", "filtered_second_order": "#d9822b", "learned_legacy": "#8291a4",
     "learned_centred": "#5578a3", "accel_ridge": "#007c71", "accel_mlp": "#7c58a6",
     "accel_timed": "#008482",
+    "dynamics": "#2f6f9f", "dynamics_plant": "#8aa9c0",
+    "dynamics_calibrated": "#4f9ac8", "dynamics_timed": "#1b4f72",
+    "dynamics_ridge": "#6f4f9f",
 }
 
 
@@ -224,7 +232,11 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--closed-loop", type=Path)
     parser.add_argument("--history", type=Path)
-    parser.add_argument("--candidate", choices=("accel_ridge", "accel_mlp", "accel_timed"), default="accel_ridge")
+    parser.add_argument("--candidate",
+                        choices=("accel_ridge", "accel_mlp", "accel_timed",
+                                 "dynamics", "dynamics_calibrated",
+                                 "dynamics_timed", "dynamics_ridge"),
+                        default="accel_ridge")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     offline(args.fit, args.output)
