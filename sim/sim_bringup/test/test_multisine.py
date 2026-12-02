@@ -46,6 +46,95 @@ def build(**overrides):
     return wave
 
 
+class PortabilityTest(unittest.TestCase):
+    """The same configuration is the same waveform on every machine.
+
+    ReproducibilityTest below checks that one configuration gives one waveform
+    *within* an interpreter, which was true even while the waveform differed
+    between numpy versions - so it caught nothing when `SeedSequence`'s
+    `spawn_key` turned out not to be portable. These are hard-coded golden
+    values instead, which is the only form of this test that can fail on one
+    machine and pass on another.
+
+    A failure here means the waveform has moved. That is sometimes intended -
+    see axis_seed's docstring for the one time it was - but it invalidates
+    every recorded result, so update these numbers only together with a note
+    saying why and a re-run of whatever they feed.
+    """
+
+    # multisine.axis_seed(412195, index) for index 0..5.
+    SEEDS = (7334218467325684847, 8056496568895912117, 8947920863878684850,
+             6033370302133257355, 642283131277296468, 13808720473136545616)
+
+    def test_axis_seed_is_fixed(self):
+        for index, expected in enumerate(self.SEEDS):
+            self.assertEqual(multisine.axis_seed(412195, index), expected, index)
+
+    def test_axis_seed_does_not_use_spawn_key(self):
+        """The portability defect, pinned so it cannot come back.
+
+        A SeedSequence spawn_key of (0,) is ignored on numpy 1.17 and honoured
+        on 1.26, so an axis derived that way is not portable. axis_seed must
+        not agree with it on either version.
+        """
+        unportable = np.random.default_rng(
+            np.random.SeedSequence(entropy=412195, spawn_key=(0,)))
+        ours = np.random.default_rng(multisine.axis_seed(412195, 0))
+        self.assertFalse(np.allclose(unportable.uniform(-1, 1, 4),
+                                     ours.uniform(-1, 1, 4)))
+
+    def test_axis_seeds_are_distinct(self):
+        self.assertEqual(len(set(self.SEEDS)), len(self.SEEDS))
+
+    def test_a_given_seed_is_used_verbatim(self):
+        """A per-axis `seed` is the stream, not an input to the derivation."""
+        wave = build(axes=dict(y=dict(amplitude=0.02, frequencies=[1.0, 2.5, 4.0],
+                                      seed=777)))
+        expected = np.random.default_rng(777).uniform(-math.pi, math.pi, 3)
+        np.testing.assert_allclose(wave.waveforms["y"].phases, expected)
+
+    def test_shipped_single_axis_phases(self):
+        wave, _ = multisine.load(str(PACKAGE/"config"/"gantry_multisine.yaml"))
+        np.testing.assert_allclose(
+            wave.waveforms["y"].phases[:3],
+            [-1.443211199, 0.352421903, -2.193823751], atol=1e-9)
+
+    def test_shipped_xyz_phases(self):
+        wave, _ = multisine.load(str(PACKAGE/"config"/"gantry_multisine_xyz.yaml"))
+        for axis, expected in (("x", [-1.982856427, 1.821890850, 2.167564263]),
+                               ("y", [-2.230688086, -2.645947650, -2.108469513]),
+                               ("z", [-2.342031874, -0.420274948, 0.899165243])):
+            np.testing.assert_allclose(wave.waveforms[axis].phases[:3], expected,
+                                       atol=1e-9, err_msg=axis)
+
+    def test_shipped_six_axis_phases(self):
+        """Both groups, so the rotation group's seed offset is pinned too."""
+        import yaml
+        config = yaml.safe_load((PACKAGE/"config"/"gantry_multisine_6dof.yaml").read_text())
+        translation, rotation = multisine.run_waveforms(config)
+        expected = {"x": [-0.460880152, 2.094796298],
+                    "y": [0.103092066, 3.089547601],
+                    "z": [1.831866186, -2.526611536],
+                    "roll": [-1.422209994, -0.443774544],
+                    "pitch": [-1.433900368, -1.310434295],
+                    "yaw": [-1.774960068, -0.215663943]}
+        for wave in (translation, rotation):
+            self.assertIsNotNone(wave)
+            for axis in wave.axes:
+                np.testing.assert_allclose(wave.waveforms[axis].phases,
+                                           expected[axis], atol=1e-9, err_msg=axis)
+
+    def test_rotation_group_does_not_collide_with_translation(self):
+        """roll/pitch/yaw must not reuse x/y/z's streams."""
+        import yaml
+        config = yaml.safe_load((PACKAGE/"config"/"gantry_multisine_6dof.yaml").read_text())
+        translation, rotation = multisine.run_waveforms(config)
+        for linear, angular in zip(("x", "y", "z"), ("roll", "pitch", "yaw")):
+            self.assertFalse(np.allclose(translation.waveforms[linear].phases,
+                                         rotation.waveforms[angular].phases),
+                             "%s and %s share a stream" % (linear, angular))
+
+
 class ReproducibilityTest(unittest.TestCase):
     """The same configuration is the same waveform, every time."""
 

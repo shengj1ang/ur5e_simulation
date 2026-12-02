@@ -128,6 +128,7 @@ inertia_mapping_200hz. Rotation has separate limits in radians and their
 time derivatives, with a shared simulation clock and independent seeds.
 """
 
+import hashlib
 import math
 from numbers import Real
 
@@ -664,16 +665,50 @@ def _weights(setting, frequencies):
     return weights
 
 
+def axis_seed(seed, index):
+    """A per-axis seed derived from one seed, the same on every numpy version.
+
+    SeedSequence's `spawn_key` was the obvious tool for this and is not
+    portable. Measured on the same configuration:
+
+        call                                 numpy 1.17.4      numpy 1.26.4
+        default_rng(412195)                  -0.754 0.088 ...  identical
+        SeedSequence(entropy=412195)         -0.754 0.088 ...  identical
+        SeedSequence(..., spawn_key=(0,))    -0.754 0.088 ...  -0.437 -0.673 ...
+        SeedSequence(..., spawn_key=(2,))     0.883 -0.868 ...  -0.698 0.107 ...
+
+    so a `spawn_key` of (0,) is ignored outright on 1.17 and every other key
+    gives a different stream between the two, while **plain integer seeding is
+    identical**. The same roll configuration therefore produced a commanded
+    peak acceleration of 0.304984 rad/s^2 on one machine and 0.258091 on
+    another, 18 % apart, from the phase draw alone - which makes a seed useless
+    as the identity of a waveform, and that identity is what holding out seeds
+    for evaluation depends on.
+
+    So the axis index is folded into the integer seed instead of into the
+    SeedSequence, with SHA-256, whose output is fixed for all time and does
+    not vary with the Python version, the platform or PYTHONHASHSEED the way
+    hash() does. Independence between axes is unchanged: distinct (seed, index)
+    pairs give uncorrelated streams, and no axis consumes draws from another's.
+
+    Changing this changed every multisine waveform once, so results recorded
+    before it are not reproducible by re-running the command that produced
+    them. See docs/experiments/multisine_xyz/six_dof.md.
+    """
+    digest = hashlib.sha256(('ur5e-multisine:%d:%d' % (seed, index)).encode()).digest()
+    return int.from_bytes(digest[:8], 'little')
+
+
 def _phases(setting, config, index, tones):
     """This axis' phases: as given, or drawn from this axis' own stream.
 
-    The draw goes through a SeedSequence whose spawn key is the axis index, so
-    every axis has an independent stream derived from one `seed`. Two
-    consequences, both of them wanted: the same configuration always gives the
-    same waveform, and changing one axis - its frequencies, amplitude, weights
-    or whether it runs at all - cannot move another axis' phases, because no
-    axis consumes draws from another's stream. A per-axis `seed` overrides the
-    derivation for that axis alone.
+    Every axis draws from a stream of its own, derived from one `seed` and the
+    axis index by axis_seed(). Two consequences, both of them wanted: the same
+    configuration always gives the same waveform, on any machine, and changing
+    one axis - its frequencies, amplitude, weights or whether it runs at all -
+    cannot move another axis' phases, because no axis consumes draws from
+    another's stream. A per-axis `seed` overrides the derivation for that axis
+    alone, and is used as given.
     """
     phase = setting['phase']
     if phase != 'random':
@@ -683,11 +718,8 @@ def _phases(setting, config, index, tones):
                               % (phases.size, tones))
         return phases
     seed = setting.get('seed')
-    if seed is None:
-        sequence = np.random.SeedSequence(entropy=config['seed'], spawn_key=(index,))
-    else:
-        sequence = np.random.SeedSequence(entropy=seed)
-    return np.random.default_rng(sequence).uniform(-math.pi, math.pi, tones)
+    stream = seed if seed is not None else axis_seed(config['seed'], index)
+    return np.random.default_rng(stream).uniform(-math.pi, math.pi, tones)
 
 
 def _normalise(mode, setting, weights, frequencies, phases, duration, samples, axis):

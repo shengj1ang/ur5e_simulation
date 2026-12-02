@@ -717,6 +717,13 @@ phase consistency to be chosen.
 
 Worst over the whole three-axis config: **0.150 → 0.028**, and the phase errors
 on X and Z change sign, i.e. slightly over- rather than badly under-corrected.
+
+Re-run again after the phase derivation was made portable, so on different
+waveforms from the same seeds, the same configuration gives 0.036 for the
+three-axis config and 0.025 for the single-axis one - inside the run-to-run
+scatter below, which is the useful check that the per-axis models are a
+property of the gantry and not of one phase draw. `multisine-verification.csv`
+is that run.
 Y is unchanged by construction; its 1.66 → 2.19 % is run-to-run scatter, which
 three runs of the unchanged single-axis Y config put at 2.68 %, 2.55 % and
 3.68 %. So the residual 2-2.8 % on X and Z is near this rig's own floor, and
@@ -757,6 +764,10 @@ bash docs/experiments/multisine_xyz/run_identify.sh <out>
 python3 docs/experiments/multisine_xyz/identify_base_response.py \
     --from-csv docs/experiments/multisine_xyz/base-response-measured.csv <out>
 
+# whether BaseMotionState's acceleration can feed a feedforward (it cannot)
+python3 docs/experiments/multisine_xyz/analyze_angular_acceleration.py \
+    ~/ur5e_sim_ws/experiment_results/stage3_six_dof
+
 # on a live bringup, instead of the single tone
 roslaunch sim_bringup gantry_disturbance.launch \
     config:='$(find sim_bringup)/config/gantry_multisine_xyz.yaml'
@@ -785,11 +796,16 @@ themselves.
 | `multisine-verification.csv` | the same with the per-axis models (4.4) |
 | `base-response-measured.csv` | the measured plant response, per axis per tone, correction off (4.4) |
 | `base-response-fit.csv` | the chosen model per axis, with every candidate's score |
+| `stage3-six-dof-summary.csv` | the six-axis verification, one row per case ([guide](six_dof.md)) |
+| `angular-acceleration-estimator.csv` | pose, twist, pose-rate and differenced acceleration per axis per case, with each one's power split, from the run after the fix |
+| `angular-acceleration-bandwidth.csv` | the backward difference's gain and delay against frequency |
+| `six_dof_feedforward.md` | the stage 4 derivation and design, not implemented |
+| `run_six_dof.sh` | brings up the six-axis model and runs `verify_six_dof.py` against it |
 
 Raw `base.csv`, `ee.csv`, `inertia.csv` and `launch.log` are 10-25 MB per run
 and stay on the VM, under
 `~/ur5e_sim_ws/experiment_results/{stage1_baseline_x, stage1_timing_x,
-stage2_verify, stage1_verify_base}/`.
+stage2_verify, stage1_verify_base, stage2_launch, stage3_six_dof}/`.
 
 ## 7  Not done, and what is blocked
 
@@ -818,3 +834,13 @@ stage2_verify, stage1_verify_base}/`.
   comparisons are, and every trial CSV here records `rtf`.
 - External forces and trajectory tracking remain outside these XYZ trials.
   See [the six-axis guide](six_dof.md) for the subsequent rotation work.
+- **The six-axis dynamics feedforward is derived but not implemented.**
+  [six_dof_feedforward.md](six_dof_feedforward.md) has the derivation, the
+  frames and signs, which terms matter at these amplitudes, the double-counting
+  analysis against the four compensations already in the loop, and the KDL
+  mapping. It also records a bug that exists today independently of it:
+  `sim_vel_controller.yaml`'s `gravity: [0, 0, -9.81]` is documented as valid
+  only because nothing between world and `base_link` tilts, which the six-axis
+  model made false, so the existing gravity feedforward is wrong by
+  `9.81 sin(tilt)` whenever roll or pitch is non-zero - about 0.8 % of gravity
+  at the shipped 8 mrad.

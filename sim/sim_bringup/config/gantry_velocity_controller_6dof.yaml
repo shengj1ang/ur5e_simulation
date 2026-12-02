@@ -7,8 +7,18 @@ gantry_attitude_controller:
   type: position_controllers/JointGroupPositionController
   joints: [r_joint, pitch_joint, roll_joint]
 
+# r_joint's d was 2.0 against roll's 6.0 at the same p, which made it the
+# least damped of the three, and it was the one axis whose reported rate came
+# out wrong: 0.299 rad/s peak against 0.069 commanded with a third of its
+# power above 10 Hz, in a broad hump around 80 Hz, where roll and pitch
+# reported 0.76 and 1.1x commanded and stayed under 2 %. r_joint is also
+# nearly coaxial with shoulder_pan_joint, which is the mode the lowered
+# shoulder_pan gain in with_moveit_new.launch exists to keep quiet, so the
+# least damped loop in the stack sat on the one axis with a partner to ring
+# against. Matched to roll's 6.0; measured in
+# docs/experiments/multisine_xyz/six_dof.md.
 gazebo_ros_control:
   pid_gains:
-    r_joint:     {p: 3500.0, i: 3600.0, d: 2.0, i_clamp: 120.0}
+    r_joint:     {p: 3500.0, i: 3600.0, d: 6.0, i_clamp: 120.0}
     pitch_joint: {p: 4000.0, i: 4500.0, d: 8.0, i_clamp: 120.0}
     roll_joint:  {p: 3500.0, i: 3600.0, d: 6.0, i_clamp: 120.0}
