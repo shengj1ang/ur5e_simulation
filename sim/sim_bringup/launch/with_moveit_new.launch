@@ -60,6 +60,8 @@
     <include file="$(find sim_moveit_config)/launch/sim_bringup_moveit.launch"/>
     <!-- Apply the selected model after MoveIt loads its default description. -->
     <param name="robot_description" command="$(arg model)" />
+    <param name="gantry/pid_base_state_topic"
+           value="$(eval '/gantry/base_odometry_fitted' if arg('six_dof_gantry') else '/base_pose_ground_truth')" />
     <node if="$(arg six_dof_gantry)" name="gantry_base_motion_state" pkg="sim_bringup"
           type="base_motion_state.py" output="screen" />
     <!-- machine_tool_control does not ship with this repository. The include is

@@ -70,10 +70,10 @@ sim_cartesian_velocity_controller_sim:
   # tangential, centripetal and Coriolis contributions of a rotating base, the
   # links gain the inertial force field those gave them, and gravity in
   # base_link is corrected for tilt - which the six-axis model made necessary,
-  # since `gravity` below is documented as valid only while nothing between
-  # world and base_link tilts. It needs /gantry/base_motion_state and
-  # /gantry/target_angular_acceleration; without them it falls back to legacy
-  # for that cycle and says so in inertial_feedforward_state/mode.
+  # since `gravity` below is valid only while nothing between world and
+  # base_link tilts. The legacy translation path retains its original weights
+  # and projection. The rotational increment needs /gantry/base_motion_state.
+  # /gantry/target_angular_acceleration supplies the commanded acceleration.
   #
   # off leaves the torque at zero while the diagnostics keep publishing, which
   # is the control condition for a paired experiment.
@@ -81,12 +81,13 @@ sim_cartesian_velocity_controller_sim:
   # Derivation and verification: docs/experiments/multisine_xyz/
   # six_dof_feedforward.md.
   base_feedforward_mode: legacy
-  # Weight on the rotational part, one number or one per base_link rotation
-  # axis. Separate from inertia_feedforward_gain below because that one was
-  # identified in closed loop against single-axis *translation*; there is no
-  # equivalent calibration for rotation yet, so this is 1.0 - the model as
-  # derived - and a run that wants it off sets it to 0.
+  # Overall weight on the tool and link rotation increments. Earlier
+  # three-element settings are accepted and averaged as one weight.
   inertia_rotation_gain: 1.0
+  # The fitted attitude is already 35 ms old when published at 200 Hz.
+  max_base_rotation_age: 0.10          # s
+  base_angular_velocity_deadband: 0.025       # rad/s, pose-derived motion
+  base_angular_acceleration_deadband: 0.00001 # rad/s^2, commanded motion
   # Closed-loop calibration for single-axis base translation while holding a
   # world target. One weight per base_link axis, X/Y/Z; a zero leaves that
   # direction to the feedback and the kinematic feedforward.

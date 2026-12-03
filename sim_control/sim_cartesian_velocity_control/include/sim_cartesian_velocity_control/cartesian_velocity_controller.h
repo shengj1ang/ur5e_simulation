@@ -103,6 +103,8 @@ protected:
   // CartesianVelocityControllerSim::writeVelocityCommands.
   KDL::JntArray q_cmd_;
   bool reference_unconstrained_ = false;
+  int reference_ik_status_ = 0;
+  bool reference_speed_limited_ = false;
 
   boost::shared_ptr<KDL::ChainIkSolverVel_wdls> ik_vel_solver_;
 
@@ -184,7 +186,7 @@ private:
    * Legacy is the translation-only law, unchanged and still the default: it
    * is what every archived result was measured with, so it has to stay
    * reachable and bit-identical for the stage 1 comparison to mean anything.
-   * SixDof adds the rotational terms - see computeSixDofTorque(). Off leaves
+   * SixDof adds the rotational terms - see computeRotationTorque(). Off leaves
    * the torque at zero while keeping the diagnostics publishing, which is the
    * control condition for a paired experiment.
    */
@@ -202,11 +204,9 @@ private:
   void baseMotionCallback(const sim_bringup::BaseMotionStateConstPtr& msg);
   void baseAngularAccelerationCallback(const geometry_msgs::Vector3StampedConstPtr& msg);
   /** The six-axis torque, as three pieces kept apart. See the .cpp. */
-  bool computeSixDofTorque(const KDL::Vector& base_acceleration,
-                           const KDL::Vector& angular_velocity,
+  bool computeRotationTorque(bool moving, const KDL::Vector& angular_velocity,
                            const KDL::Vector& angular_acceleration,
-                           const KDL::Rotation& world_to_base,
-                           const InertiaCompensation& compensation);
+                           const KDL::Vector& gravity_delta);
 
   /**
    * Write velocity commands through a position interface
@@ -223,21 +223,17 @@ private:
   /** The base's rotational state, for SixDof. Linear motion keeps coming from
    * base_acceleration_, so the two modes share that input exactly.
    *
-   * Both halves arrive in `world` - the pose and twist from
-   * /gantry/base_motion_state, the angular acceleration from
-   * /gantry/target_angular_acceleration - and are rotated into root_name with
-   * `world_to_base` when they are used, not when they arrive, so one stale
-   * rotation cannot silently mis-rotate a fresh rate.
+   * Each input has its own publisher and realtime buffer. Both use world
+   * coordinates and are rotated into root_name when sampled by the controller.
    */
   struct BaseRotation
   {
     ros::Time pose_stamp;
-    ros::Time acceleration_stamp;
     KDL::Rotation world_to_base = KDL::Rotation::Identity();
     KDL::Vector angular_velocity = KDL::Vector::Zero();      // world
-    KDL::Vector angular_acceleration = KDL::Vector::Zero();  // world
   };
   realtime_tools::RealtimeBuffer<BaseRotation> base_rotation_;
+  realtime_tools::RealtimeBuffer<BaseAcceleration> base_angular_acceleration_;
   realtime_tools::RealtimeBuffer<bool> static_mapping_requested_{false};
   realtime_tools::RealtimeBuffer<sim_cartesian_velocity_control::InertiaExperimentSetting> experiment_requested_;
   sim_cartesian_velocity_control::InertiaExperimentSetting experiment_setting_;
@@ -256,6 +252,7 @@ private:
   KDL::JntArray reference_acceleration_;
   KDL::JntArray projected_offset_;
   KDL::JntArray translation_torque_;
+  KDL::JntArray legacy_torque_;       // weighted before adding the rotational increment
   KDL::JntArray axis_torque_;        // one base axis' share, weighted at the end
   KDL::JntArray bias_torque_;        // the Jacobian derivative's share, no axis
   KDL::JntArray model_torque_;       // the axes' sum before their weights
@@ -271,7 +268,10 @@ private:
   BaseFeedforwardMode base_feedforward_mode_ = BaseFeedforwardMode::Legacy;
   std::array<double, 3> inertia_rotation_gain_{{1.0, 1.0, 1.0}};
   KDL::Vector nominal_gravity_{0.0, 0.0, -9.81};
-  double max_base_rotation_age_ = 0.05;
+  KDL::Vector pivot_to_base_ = KDL::Vector::Zero();
+  double max_base_rotation_age_ = 0.10;
+  double base_angular_velocity_deadband_ = 0.025;
+  double base_angular_acceleration_deadband_ = 1e-5;
   std::unique_ptr<KDL::ChainFkSolverPos_recursive> link_pose_solver_;
   std::unique_ptr<KDL::ChainJntToJacSolver> link_jacobian_solver_;
   std::unique_ptr<KDL::ChainIdSolver_RNE> inverse_dynamics_;

@@ -4,19 +4,22 @@ string[] joint_names
 # A usable acceleration and unconstrained IK produced a model torque.
 bool active
 float64[] inertial_offset    # position offset added to the command, rad
-float64[] inertial_torque    # model torque before gating per joint or clipping, N*m
+float64[] inertial_torque    # legacy model or six_dof weighted request, before joint limits, N*m
 float64[] commanded_torque  # bounded input to the position mapping, N*m
 uint32[] torque_clip_count  # per-joint clipping events since the controller started
 bool static_mapping        # experimental torque / P conversion is selected
 
-# Which base feedforward ran this cycle: off, legacy or six_dof. A six_dof
-# controller that has no fresh attitude or angular acceleration reports
-# legacy, because that is what it fell back to.
+# Which base feedforward law was available this cycle: off, legacy or six_dof.
+# A six_dof controller without fresh attitude falls back to legacy.
 string mode
-# The six_dof torque split into its three pieces, before the weights and
-# before clipping, N*m. Their sum is inertial_torque when mode is six_dof and
-# they are all zero otherwise. Kept apart because a sign error in one of them
-# is invisible in their sum.
-float64[] tool_torque    # holding the tool still: M q_ddot_ref
-float64[] field_torque   # the per-link inertial force field
-float64[] tilt_torque    # gravity rotating in root_name
+string status              # disabled, no_excitation, no_attitude, ik_error, ik_singular, velocity_limited, solver_error, active
+bool attitude_fresh
+bool angular_target_fresh
+bool rotation_excited
+float64[] translation_torque  # legacy translation, after its original axis weighting and projection, N*m
+float64[] tool_torque         # rotational tool increment, weighted, N*m
+float64[] field_torque        # rotational wrench increment, weighted, N*m
+float64[] tilt_torque         # gravity increment, weighted, N*m
+float64[] feedback_position   # integrated Cartesian joint reference before any feedforward, rad
+float64[] nominal_position    # after the arm's fixed-base gravity and Coriolis offsets, rad
+float64[] final_position      # command after all offsets and bounds, rad

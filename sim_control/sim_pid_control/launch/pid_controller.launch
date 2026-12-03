@@ -3,10 +3,11 @@
   <arg name="STATE_TOPIC_ARM" default="/sim_cartesian_velocity_controller_sim/ee_state"/>
   <arg name="CMD_TOPIC_ARM" default="/sim_cartesian_velocity_controller_sim/command_cart_vel"/>
   <arg name="PID_PARAMS_FILE" default="$(find sim_pid_control)/config/pid_params.yaml" />
+  <arg name="PID_OVERRIDES_FILE" default="" />
   <arg name="inertia_mapping_experiment" default="false"/>
   <!-- off, legacy or six_dof. Empty keeps whatever sim_vel_controller.yaml
        says, which is legacy - the translation-only law every archived result
-       was measured with. See computeSixDofTorque() in
+       was measured with. See computeRotationTorque() in
        sim_cartesian_velocity_control. -->
   <arg name="base_feedforward_mode" default=""/>
 
@@ -17,6 +18,8 @@
   <arg name="sim" default="false" />
 
   <rosparam file="$(arg PID_PARAMS_FILE)" command="load"/>
+  <rosparam file="$(arg PID_OVERRIDES_FILE)" command="load"
+            if="$(eval arg('PID_OVERRIDES_FILE') != '')" />
 
   <!-- <include file="$(find ur5_bringup)/launch/ur5_bringup.launch" >
     <arg name="sim" value="$(arg sim)"/>

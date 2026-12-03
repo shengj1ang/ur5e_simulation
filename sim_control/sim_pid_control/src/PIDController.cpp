@@ -42,7 +42,9 @@ PIDController::PIDController(ros::NodeHandle &n,
                                        &PIDController::now_equilibrium_callback, this,
                                        ros::TransportHints().reliable().tcpNoDelay());
 
-  sub_base_state_ = nh_.subscribe("/base_pose_ground_truth", 1,
+  std::string base_state_topic;
+  nh_.param<std::string>("/gantry/pid_base_state_topic", base_state_topic, "/base_pose_ground_truth");
+  sub_base_state_ = nh_.subscribe(base_state_topic, 1,
                                   &PIDController::base_state_callback, this,
                                   ros::TransportHints().reliable().tcpNoDelay());
 

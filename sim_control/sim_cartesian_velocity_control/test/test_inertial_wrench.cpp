@@ -24,6 +24,7 @@
 // If either fails, nothing built on top of it is trustworthy.
 
 #include <gtest/gtest.h>
+#include "sim_cartesian_velocity_control/base_inertial_math.h"
 
 #include <kdl/chain.hpp>
 #include <kdl/chaindynparam.hpp>
@@ -224,6 +225,40 @@ TEST(InertialWrench, UnitAxisModelsSpanAnyField)
             << "), joint " << i;
     }
   }
+}
+
+TEST(InertialWrench, BaseOriginMovesWhenOffsetPivotRotates)
+{
+  // A 50 mm lever along +z has tangential acceleration along -y for +roll
+  // acceleration and centripetal acceleration along -z for +pitch velocity.
+  const auto accel = controller_interface::rotationalAccelerationAt(KDL::Vector(0, 0, 0.05),
+      KDL::Vector::Zero(), KDL::Vector(0, 2, 0), KDL::Vector(3, 0, 0));
+  EXPECT_NEAR(accel.x(), 0.0, 1e-12);
+  EXPECT_NEAR(accel.y(), -0.15, 1e-12);
+  EXPECT_NEAR(accel.z(), -0.20, 1e-12);
+}
+
+TEST(InertialWrench, OffsetPointMassDoesNotCountParallelAxisInertiaTwice)
+{
+  const KDL::RigidBodyInertia point_mass(2.0, KDL::Vector(0.5, 0, 0));
+  const auto wrench = controller_interface::rotatingLinkWrench(point_mass, KDL::Frame::Identity(),
+      KDL::Vector::Zero(), KDL::Twist::Zero(), KDL::Vector::Zero(), KDL::Vector(0, 0, 3));
+  EXPECT_NEAR(wrench.force.y(), -3.0, 1e-12);
+  EXPECT_NEAR(wrench.torque.z(), -1.5, 1e-12);
+}
+
+TEST(InertialWrench, LinkRelativeSpinIsTransportedByTheBase)
+{
+  const KDL::RigidBodyInertia spherical(1.0, KDL::Vector::Zero(), KDL::RotationalInertia(2, 2, 2));
+  const KDL::Twist relative(KDL::Vector(0, 1, 0), KDL::Vector(0, 0, 3));
+  const auto wrench = controller_interface::rotatingLinkWrench(spherical, KDL::Frame::Identity(),
+      KDL::Vector::Zero(), relative, KDL::Vector(5, 0, 0), KDL::Vector::Zero());
+  EXPECT_NEAR(wrench.force.z(), -10.0, 1e-12);  // -2*m*(omega x v_rel)
+  EXPECT_NEAR(wrench.torque.y(), 30.0, 1e-12);  // -I*(omega x omega_rel)
+  const auto still = controller_interface::rotatingLinkWrench(spherical, KDL::Frame::Identity(),
+      KDL::Vector::Zero(), relative, KDL::Vector::Zero(), KDL::Vector::Zero());
+  EXPECT_DOUBLE_EQ(still.force.Norm(), 0.0);
+  EXPECT_DOUBLE_EQ(still.torque.Norm(), 0.0);
 }
 
 int main(int argc, char** argv)

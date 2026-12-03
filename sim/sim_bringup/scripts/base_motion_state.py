@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Publish time-aligned, world-frame motion at the arm's base_link origin.
 
-The pose is what Gazebo reports. The twist and the acceleration are fitted
-from the pose, not taken from the reported twist and not differenced from it.
+Pose, twist and acceleration are evaluated at the centre of a fit to the
+Gazebo poses. The fit uses the reported physics timestamps.
 
 WHY
 
@@ -97,7 +97,7 @@ Parameters (private):
   window        samples in the fit, odd and >= 5. Larger is smoother and
                 later: the output lag is (window-1)/2 samples. See the table.
   max_interval  s, the largest gap between consecutive samples the fit will
-                span. A longer gap restarts it and clears acceleration_valid.
+                span. A longer gap restarts the fit and pauses output.
 """
 
 import importlib.util
@@ -108,6 +108,7 @@ import numpy as np
 import rospy
 from nav_msgs.msg import Odometry
 from sim_bringup.msg import BaseMotionState
+from tf.transformations import quaternion_from_euler
 
 
 def import_local(name):
@@ -152,10 +153,11 @@ class BaseMotionPublisher:
             self.window = 5
         self.max_interval = rospy.Duration.from_sec(rospy.get_param('~max_interval', 0.050))
         self.middle = self.window//2
-        self.samples = []            # [(stamp, pose, [x, y, z, roll, pitch, yaw])]
+        self.samples = []            # [(stamp, [x, y, z, roll, pitch, yaw])]
         self.last_angles = None
         self.publisher = rospy.Publisher('/gantry/base_motion_state', BaseMotionState,
                                          queue_size=1)
+        self.fitted_odometry = rospy.Publisher('/gantry/base_odometry_fitted', Odometry, queue_size=1)
         rospy.loginfo('base_motion_state: fitting a quadratic over %d samples, '
                       'publishing the centre, so the output lags by %d samples',
                       self.window, self.middle)
@@ -173,54 +175,61 @@ class BaseMotionPublisher:
         q = (pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w)
         if not all(map(math.isfinite, position + q)) or sum(v*v for v in q) <= 0.0:
             return
-        angles = angles_from_quaternion(q)
-        # Unwrap against the previous sample, so crossing +/-pi is not a step
-        # the fit would read as enormous rate and acceleration.
-        angles = tuple(unwrap(None if self.last_angles is None else self.last_angles[i],
-                              angles[i]) for i in range(3))
-        self.last_angles = angles
-
         stamp = odometry.header.stamp
         if self.samples:
             step = stamp - self.samples[-1][0]
-            if step <= rospy.Duration():
-                return                       # repeated or reordered stamp
-            if step > self.max_interval:
+            if step == rospy.Duration():
+                return
+            if step < rospy.Duration() or step > self.max_interval:
                 # A gap the fit must not span. Start again, and say so: a
                 # restart means the next few messages carry no derivatives.
-                rospy.logwarn('base_motion_state: %.3f s gap, restarting the fit',
+                rospy.logwarn('base_motion_state: %.3f s timestamp jump, restarting the fit',
                               step.to_sec())
                 self.samples = []
-        self.samples.append((stamp, pose, np.array(position + angles)))
+                self.last_angles = None
+        angles = angles_from_quaternion(q)
+        # Keep all polynomial inputs continuous across a full revolution.
+        angles = tuple(unwrap(None if self.last_angles is None else self.last_angles[i],
+                              angles[i]) for i in range(3))
+        self.last_angles = angles
+        self.samples.append((stamp, np.array(position + angles)))
         if len(self.samples) > self.window:
             self.samples.pop(0)
 
-        centre_stamp, centre_pose, _ = self.samples[self.middle]
-        state = BaseMotionState(child_frame_id=odometry.child_frame_id, pose=centre_pose)
+        if len(self.samples) < self.window:
+            return
+        centre_stamp = self.samples[self.middle][0]
+        state = BaseMotionState(child_frame_id=odometry.child_frame_id)
         state.header = odometry.header
         state.header.stamp = centre_stamp
-        if len(self.samples) == self.window:
-            self.fit(state, centre_stamp)
-        self.publisher.publish(state)
+        self.fit(state, centre_stamp)
+        if state.acceleration_valid:
+            self.publisher.publish(state)
+            fused = Odometry(header=state.header, child_frame_id=state.child_frame_id)
+            fused.pose.pose = state.pose
+            fused.twist.twist = state.twist
+            self.fitted_odometry.publish(fused)
 
     def fit(self, state, centre_stamp):
         """Quadratic least squares over the window, evaluated at its centre."""
         times = np.array([(sample[0] - centre_stamp).to_sec() for sample in self.samples])
-        values = np.vstack([sample[2] for sample in self.samples])
+        values = np.vstack([sample[1] for sample in self.samples])
         # One fit per channel; at t = 0 the coefficients are the value, the
         # first derivative and half the second.
         coefficients = np.polyfit(times, values, 2)
-        second, first = 2.0*coefficients[0], coefficients[1]
-        if not (np.all(np.isfinite(second)) and np.all(np.isfinite(first))):
+        if not np.all(np.isfinite(coefficients)):
             return
+        second, first, position = 2.0*coefficients[0], coefficients[1], coefficients[2]
+        state.pose.position.x, state.pose.position.y, state.pose.position.z = position[:3]
+        q = state.pose.orientation
+        q.x, q.y, q.z, q.w = quaternion_from_euler(*position[3:])
         state.twist.linear.x, state.twist.linear.y, state.twist.linear.z = first[:3]
         state.acceleration.linear.x, state.acceleration.linear.y, \
             state.acceleration.linear.z = second[:3]
         # The joint angles' rates are not the world angular velocity: the
         # pitch and roll axes move with the stack. angular_motion carries the
         # cross terms, exactly as the commanded target is built.
-        angles = values[self.middle, 3:]
-        velocity, acceleration = kinematics.angular_motion(angles, first[3:], second[3:])
+        velocity, acceleration = kinematics.angular_motion(position[3:], first[3:], second[3:])
         state.twist.angular.x, state.twist.angular.y, state.twist.angular.z = velocity
         state.acceleration.angular.x, state.acceleration.angular.y, \
             state.acceleration.angular.z = acceleration

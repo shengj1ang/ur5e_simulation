@@ -3,8 +3,9 @@
 # pivot - the six-axis model keeps associate_joint, so the two differ under
 # tilt.
 #
-# `pose` is Gazebo's, at its physics timestamp. `twist` and `acceleration` are
-# fitted from the pose over a short symmetric window, NOT taken from Gazebo's
+# `pose`, `twist` and `acceleration` are evaluated at the centre of a
+# symmetric fit of the Gazebo poses, using the centre's physics timestamp.
+# The derivatives do not use Gazebo's
 # reported twist and not differenced from it. That combination came out at up
 # to 88x the commanded peak with 99.6 % of its power above 10 Hz; see
 # base_motion_state.py for why and docs/experiments/multisine_xyz/six_dof.md
@@ -28,9 +29,8 @@
 #  - The angular fields carry the world angular velocity and acceleration,
 #    including the cross terms between the moving roll, pitch and yaw axes,
 #    not the Euler angle rates.
-#  - `acceleration_valid` covers time continuity only: false until the window
-#    is full, and after a sample gap over `max_interval` restarts it. It says
-#    nothing about the accuracy above.
+#  - The publisher pauses until it has a full contiguous window. The
+#    `acceleration_valid` flag describes the fit's availability.
 #
 # For a feedforward input prefer /gantry/target_angular_acceleration and
 # /gantry/base_linear_acceleration, which are analytic rather than measured.

@@ -1,0 +1,18 @@
+# Stage 4 comparison profile. Shared by off, legacy and six_dof on the
+# compliant six-axis base. The default four-axis gains stay in pid_params.yaml.
+# Tune the zero-disturbance hold first, without fitting to a test waveform.
+K_p: [3,0,0,0,0,0,
+      0,3,0,0,0,0,
+      0,0,3,0,0,0,
+      0,0,0,1.5,0,0,
+      0,0,0,0,1.5,0,
+      0,0,0,0,0,1.5]
+K_d: [0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0,
+      0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0]
+# The fast outer-loop correction for base twist destabilized the compliant
+# plant in the zero case. Use a common world pose feedback condition to test
+# the inner dynamic feedforward against a stable baseline.
+N_p: [0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0,
+      0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0]
+N_d: [0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0,
+      0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0]
