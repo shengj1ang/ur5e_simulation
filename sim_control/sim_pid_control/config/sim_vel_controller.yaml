@@ -59,6 +59,34 @@ sim_cartesian_velocity_controller_sim:
   # Enabled by default only for the PID simulation's world-fixed target.
   # The standalone Cartesian and admittance configurations use the plugin default (false).
   inertia_feedforward: true
+  # Which base feedforward runs: off, legacy or six_dof.
+  #
+  # legacy is the translation-only law, and it is the default because every
+  # archived result - the whole of docs/inertial_feedforward_report.html and
+  # the stage 1 baseline - was measured with it, so it has to stay reachable
+  # and bit-identical for those comparisons to mean anything.
+  #
+  # six_dof adds the rotational terms: the tool acceleration gains the
+  # tangential, centripetal and Coriolis contributions of a rotating base, the
+  # links gain the inertial force field those gave them, and gravity in
+  # base_link is corrected for tilt - which the six-axis model made necessary,
+  # since `gravity` below is documented as valid only while nothing between
+  # world and base_link tilts. It needs /gantry/base_motion_state and
+  # /gantry/target_angular_acceleration; without them it falls back to legacy
+  # for that cycle and says so in inertial_feedforward_state/mode.
+  #
+  # off leaves the torque at zero while the diagnostics keep publishing, which
+  # is the control condition for a paired experiment.
+  #
+  # Derivation and verification: docs/experiments/multisine_xyz/
+  # six_dof_feedforward.md.
+  base_feedforward_mode: legacy
+  # Weight on the rotational part, one number or one per base_link rotation
+  # axis. Separate from inertia_feedforward_gain below because that one was
+  # identified in closed loop against single-axis *translation*; there is no
+  # equivalent calibration for rotation yet, so this is 1.0 - the model as
+  # derived - and a run that wants it off sets it to 0.
+  inertia_rotation_gain: 1.0
   # Closed-loop calibration for single-axis base translation while holding a
   # world target. One weight per base_link axis, X/Y/Z; a zero leaves that
   # direction to the feedback and the kinematic feedforward.

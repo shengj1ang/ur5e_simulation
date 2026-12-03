@@ -457,6 +457,24 @@ bool CartesianVelocityControllerSim::init(hardware_interface::PositionJointInter
   if (!loadInertiaWeights(n))
     return false;
 
+  // Which base feedforward to run. `legacy` is the default and is the
+  // translation-only law unchanged, because every archived result was
+  // measured with it. `off` keeps the diagnostics publishing with a zero
+  // torque, which is the control condition for a paired experiment.
+  std::string mode;
+  n.param<std::string>("base_feedforward_mode", mode, "legacy");
+  if (mode == "off")
+    base_feedforward_mode_ = BaseFeedforwardMode::Off;
+  else if (mode == "legacy")
+    base_feedforward_mode_ = BaseFeedforwardMode::Legacy;
+  else if (mode == "six_dof")
+    base_feedforward_mode_ = BaseFeedforwardMode::SixDof;
+  else
+  {
+    ROS_ERROR("base_feedforward_mode must be off, legacy or six_dof, got '%s'", mode.c_str());
+    return false;
+  }
+
   std::string topic;
   n.param<std::string>("base_acceleration_topic", topic, "/gantry/base_linear_acceleration");
   if (topic.empty())
@@ -516,6 +534,12 @@ bool CartesianVelocityControllerSim::init(hardware_interface::PositionJointInter
   state.inertial_torque.resize(state.joint_names.size());
   state.commanded_torque.resize(state.joint_names.size());
   state.torque_clip_count.resize(state.joint_names.size());
+  state.tool_torque.resize(state.joint_names.size());
+  state.field_torque.resize(state.joint_names.size());
+  state.tilt_torque.resize(state.joint_names.size());
+
+  if (base_feedforward_mode_ == BaseFeedforwardMode::SixDof && !setupSixDof(n))
+    return false;
 
   base_acceleration_subscriber_ = n.subscribe(
       topic, 1, &CartesianVelocityControllerSim::baseAccelerationCallback,
@@ -695,6 +719,309 @@ void CartesianVelocityControllerSim::inertiaExperimentCallback(
     experiment_requested_.writeFromNonRT(*msg);
 }
 
+/** Set up SixDof: the extra solvers, weights and inputs.
+ *
+ * Returns false only on a configuration error. A missing input is not one -
+ * the mode simply produces nothing until the topics arrive.
+ */
+bool CartesianVelocityControllerSim::setupSixDof(ros::NodeHandle& n)
+{
+  const unsigned int joints = dyn_chain_.getNrOfJoints();
+  const unsigned int segments = dyn_chain_.getNrOfSegments();
+
+  // One weight per base_link rotation axis, or one for all three. Separate
+  // from inertia_feedforward_gain because that one was identified in closed
+  // loop against single-axis *translation* and came out [-2, -0.75, 1]; there
+  // is no equivalent calibration for rotation, so this defaults to 1 - the
+  // model as derived - and a run that wants it off sets it to zero.
+  XmlRpc::XmlRpcValue gain;
+  if (n.getParam("inertia_rotation_gain", gain))
+  {
+    const auto numeric = [](const XmlRpc::XmlRpcValue& value) {
+      return value.getType() == XmlRpc::XmlRpcValue::TypeInt ||
+             value.getType() == XmlRpc::XmlRpcValue::TypeDouble;
+    };
+    const auto number = [](XmlRpc::XmlRpcValue& value) {
+      return value.getType() == XmlRpc::XmlRpcValue::TypeInt ? double(int(value)) : double(value);
+    };
+    if (numeric(gain))
+      inertia_rotation_gain_.fill(number(gain));
+    else if (gain.getType() == XmlRpc::XmlRpcValue::TypeArray && gain.size() == 3 &&
+             numeric(gain[0]) && numeric(gain[1]) && numeric(gain[2]))
+    {
+      for (int i = 0; i < 3; ++i)
+        inertia_rotation_gain_[i] = number(gain[i]);
+    }
+    else
+    {
+      ROS_ERROR("inertia_rotation_gain takes one number per axis, or one for all three");
+      return false;
+    }
+  }
+  if (!std::all_of(inertia_rotation_gain_.begin(), inertia_rotation_gain_.end(),
+                   [](double value) { return std::isfinite(value); }))
+  {
+    ROS_ERROR("inertia_rotation_gain must be finite");
+    return false;
+  }
+
+  // The gravity the chain's own feedforward already applies, in root_name at
+  // zero tilt. The tilt term below is the difference from it, never the whole
+  // field, or gravity would be compensated twice.
+  std::vector<double> gravity_param;
+  if (n.getParam("gravity", gravity_param) && gravity_param.size() == 3)
+    nominal_gravity_ = KDL::Vector(gravity_param[0], gravity_param[1], gravity_param[2]);
+  n.param("max_base_rotation_age", max_base_rotation_age_, 0.05);
+
+  link_pose_solver_.reset(new KDL::ChainFkSolverPos_recursive(dyn_chain_));
+  link_jacobian_solver_.reset(new KDL::ChainJntToJacSolver(dyn_chain_));
+  // Zero gravity on purpose: gravity reaches the torque through the unit
+  // models, which can be rotated, where this solver's field would be frozen.
+  inverse_dynamics_.reset(new KDL::ChainIdSolver_RNE(dyn_chain_, KDL::Vector::Zero()));
+  link_jacobian_.resize(joints);
+  tip_jacobian_.resize(joints);
+  link_wrenches_.assign(segments, KDL::Wrench::Zero());
+  no_wrenches_.assign(segments, KDL::Wrench::Zero());
+  field_torque_.resize(joints);
+  field_reference_.resize(joints);
+  tool_torque_.resize(joints);
+  tilt_torque_.resize(joints);
+  zero_rates_.resize(joints);
+  KDL::SetToZero(zero_rates_);
+
+  std::string motion_topic, angular_topic;
+  n.param<std::string>("base_motion_topic", motion_topic, "/gantry/base_motion_state");
+  n.param<std::string>("base_angular_acceleration_topic", angular_topic,
+                       "/gantry/target_angular_acceleration");
+  if (!motion_topic.empty())
+    base_motion_subscriber_ = n.subscribe(
+        motion_topic, 1, &CartesianVelocityControllerSim::baseMotionCallback,
+        this, ros::TransportHints().tcpNoDelay());
+  if (!angular_topic.empty())
+    base_angular_acceleration_subscriber_ = n.subscribe(
+        angular_topic, 1, &CartesianVelocityControllerSim::baseAngularAccelerationCallback,
+        this, ros::TransportHints().tcpNoDelay());
+  ROS_INFO("Cartesian velocity controller: six-axis base feedforward, rotation weights "
+           "%.3g %.3g %.3g, attitude and rate from %s, angular acceleration from %s",
+           inertia_rotation_gain_[0], inertia_rotation_gain_[1], inertia_rotation_gain_[2],
+           motion_topic.c_str(), angular_topic.c_str());
+  return true;
+}
+
+void CartesianVelocityControllerSim::baseMotionCallback(
+    const sim_bringup::BaseMotionStateConstPtr& msg)
+{
+  const auto& q = msg->pose.orientation;
+  const auto& w = msg->twist.angular;
+  if (msg->header.stamp.isZero() ||
+      !std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z) || !std::isfinite(q.w) ||
+      !std::isfinite(w.x) || !std::isfinite(w.y) || !std::isfinite(w.z))
+    return;
+  const double norm = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
+  if (norm <= 0.0)
+    return;
+
+  BaseRotation rotation = *base_rotation_.readFromNonRT();
+  rotation.pose_stamp = msg->header.stamp;
+  // The message is world -> base_link, so its rotation takes base_link into
+  // world; the inverse is what carries a world vector into root_name.
+  rotation.world_to_base = KDL::Rotation::Quaternion(q.x, q.y, q.z, q.w).Inverse();
+  rotation.angular_velocity = KDL::Vector(w.x, w.y, w.z);
+  base_rotation_.writeFromNonRT(rotation);
+}
+
+void CartesianVelocityControllerSim::baseAngularAccelerationCallback(
+    const geometry_msgs::Vector3StampedConstPtr& msg)
+{
+  const auto& a = msg->vector;
+  if (msg->header.stamp.isZero() ||
+      !std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(a.z))
+    return;
+  BaseRotation rotation = *base_rotation_.readFromNonRT();
+  rotation.acceleration_stamp = msg->header.stamp;
+  rotation.angular_acceleration = KDL::Vector(a.x, a.y, a.z);
+  base_rotation_.writeFromNonRT(rotation);
+}
+
+/** The torque a moving, rotating base asks of the six arm joints.
+ *
+ * Everything here is in root_name (base_link), which is attached to the base
+ * and therefore not inertial. a_O is the linear acceleration of its origin -
+ * the same input Legacy uses - and omega, alpha its angular velocity and
+ * acceleration. The reference point is base_link's origin, which is not the
+ * gimbal pivot: the six-axis model keeps associate_joint, so the two differ
+ * under tilt and a_O already accounts for it.
+ *
+ * Holding the tool still in world means the arm must produce, relative to the
+ * base,
+ *
+ *   r_ddot    = -[ a_O + alpha x r + omega x (omega x r) + 2 omega x r_dot ]
+ *   alpha_rel = -alpha
+ *
+ * which with omega = alpha = 0 is r_ddot = -a_O and alpha_rel = 0, the
+ * premise computeInertialTorque() is written against. That degeneracy is a
+ * test, not a remark.
+ *
+ * The torque is three pieces, kept apart because each double counts against
+ * something different:
+ *
+ *  tool  M(q) q_ddot_ref, with q_ddot_ref = J#([r_ddot; alpha_rel] - Jdot
+ *        q_dot). This is the existing term with a richer right-hand side.
+ *
+ *  field the inertial force field on the links. Each link of mass m_i whose
+ *        centre of mass sits at c_i with relative velocity c_dot_i carries
+ *            F_i = -m_i [ a_O + alpha x c_i + omega x (omega x c_i)
+ *                         + 2 omega x c_dot_i ]
+ *            M_i = -[ I_i alpha + omega x (I_i omega) ]
+ *        about its own centre of mass. The a_O part is uniform and is what
+ *        Legacy handles with JntToGravity; everything else depends on c_i, so
+ *        no uniform-field solver can produce it and these go in as
+ *        per-segment external wrenches. test_inertial_wrench.cpp pins the
+ *        convention: the wrench is expressed in the segment's own frame about
+ *        its origin, and RNE(f_ext) - RNE(0) is the torque needed to hold
+ *        against the field, the same sense as JntToGravity for that field.
+ *        The subtraction is what keeps the arm's own gravity and Coriolis out.
+ *
+ *  tilt  G(g_B) - G(g_B0). base_link tilts once roll and pitch exist, so
+ *        gravity in root_name is no longer the constant the chain's own
+ *        feedforward was built with. Gravity torque is linear in the field,
+ *        so the three unit models span it without rebuilding a solver.
+ *
+ * Dropped: the coupling between omega and each link's own relative angular
+ * velocity, which is O(omega * omega_rel). At the rates this gantry reaches,
+ * omega ~ 0.07 rad/s, it is three orders below the tangential term, and
+ * carrying it would need each link's angular velocity as well as its centre
+ * of mass velocity. Re-check before any run an order of magnitude faster.
+ */
+bool CartesianVelocityControllerSim::computeSixDofTorque(
+    const KDL::Vector& base_acceleration, const KDL::Vector& angular_velocity,
+    const KDL::Vector& angular_acceleration, const KDL::Rotation& world_to_base,
+    const InertiaCompensation& compensation)
+{
+  const KDL::Vector& a_O = base_acceleration;
+  const KDL::Vector& omega = angular_velocity;
+  const KDL::Vector& alpha = angular_acceleration;
+
+  // --- tool: what the tip has to do, and the torque for it ----------------
+  KDL::Frame tip;
+  KDL::Twist jacobian_bias;
+  if (link_pose_solver_->JntToCart(joint_msr_.q, tip) != 0 ||
+      inertia_jacobian_solver_->JntToJac(joint_msr_.q, tip_jacobian_) != 0 ||
+      jacobian_dot_->JntToJacDot(joint_msr_, jacobian_bias) != 0 ||
+      dyn_param_->JntToMass(joint_msr_.q, arm_inertia_) != 0)
+    return false;
+  const KDL::Vector r = tip.p;
+  KDL::Twist tip_twist = KDL::Twist::Zero();
+  for (unsigned int i = 0; i < joint_msr_.qdot.rows(); ++i)
+    tip_twist += tip_jacobian_.getColumn(i) * joint_msr_.qdot(i);
+
+  // The base has to be *moving* for the tool and field pieces to mean
+  // anything. A base that is merely tilted - and this gimbal sags tens of
+  // milliradians under the arm's own weight - needs the gravity correction
+  // below and nothing else.
+  //
+  // Gating them separately also keeps the Jacobian-derivative bias out when
+  // the base is still. With a_O = omega = alpha = 0 the desired twist is zero
+  // and q_ddot_ref collapses to J#(-Jdot q_dot), which is a function of the
+  // arm's own velocity alone: real enough, but it is the arm moving, not the
+  // base, and compensating it here would be a torque the translation law
+  // never applied. Legacy gets this for free because its bias is split
+  // between the axes by each one's share of |a_O|^2 and so vanishes with it;
+  // this has to say so explicitly. Measured before it did: 7.5 N*m of tool
+  // torque with the gantry commanded nothing at all.
+  const bool moving = a_O.Norm() > 0.0 || omega.Norm() > 0.0 || alpha.Norm() > 0.0;
+  KDL::SetToZero(tool_torque_);
+  if (moving)
+  {
+    const KDL::Vector tool_acceleration = -(a_O + alpha*r + omega*(omega*r)
+                                            + 2.0*(omega*tip_twist.vel));
+    const KDL::Twist desired(tool_acceleration, -alpha);
+    if (ik_vel_solver_->CartToJnt(joint_msr_.q, desired - jacobian_bias,
+                                  reference_acceleration_) != 0)
+      return false;
+    tool_torque_.data.noalias() = arm_inertia_.data * reference_acceleration_.data;
+  }
+
+  // --- field: the per-link inertial wrenches ------------------------------
+  KDL::SetToZero(field_torque_);
+  for (unsigned int segment = 0; moving && segment < dyn_chain_.getNrOfSegments(); ++segment)
+  {
+    KDL::Frame pose;
+    if (link_pose_solver_->JntToCart(joint_msr_.q, pose, segment + 1) != 0 ||
+        link_jacobian_solver_->JntToJac(joint_msr_.q, link_jacobian_, segment + 1) != 0)
+      return false;
+    const KDL::RigidBodyInertia inertia = dyn_chain_.getSegment(segment).getInertia();
+    const double mass = inertia.getMass();
+    const KDL::Vector arm = inertia.getCOG();              // in the segment frame
+    const KDL::Vector centre = pose * arm;                 // in root_name
+    // The Jacobian comes back referred to the segment's origin; move it to
+    // the centre of mass so the Coriolis term uses that point's velocity.
+    link_jacobian_.changeRefPoint(pose.M * arm);
+    KDL::Vector centre_velocity = KDL::Vector::Zero();
+    for (unsigned int i = 0; i < joint_msr_.qdot.rows(); ++i)
+      centre_velocity += link_jacobian_.getColumn(i).vel * joint_msr_.qdot(i);
+
+    const KDL::Vector field = -(a_O + alpha*centre + omega*(omega*centre)
+                                + 2.0*(omega*centre_velocity));
+    // The rotational inertia acts about the centre of mass and has to be
+    // rotated into root_name before alpha and omega, which are expressed
+    // there, are applied to it.
+    const KDL::RotationalInertia& local = inertia.getRotationalInertia();
+    const KDL::Rotation& R = pose.M;
+    const auto inertia_times = [&](const KDL::Vector& v) {
+      const KDL::Vector local_v = R.Inverse() * v;
+      return R * (local * local_v);
+    };
+    const KDL::Vector moment = -(inertia_times(alpha) + omega*inertia_times(omega));
+
+    const KDL::Vector force_in_segment = R.Inverse() * (mass * field);
+    const KDL::Vector moment_in_segment = R.Inverse() * moment;
+    link_wrenches_[segment] = KDL::Wrench(force_in_segment,
+                                          moment_in_segment + arm*force_in_segment);
+  }
+  if (moving)
+  {
+    if (inverse_dynamics_->CartToJnt(joint_msr_.q, joint_msr_.qdot, zero_rates_,
+                                     link_wrenches_, field_torque_) != 0 ||
+        inverse_dynamics_->CartToJnt(joint_msr_.q, joint_msr_.qdot, zero_rates_,
+                                     no_wrenches_, field_reference_) != 0)
+      return false;
+    field_torque_.data -= field_reference_.data;
+  }
+
+  // --- tilt: gravity is no longer constant in root_name -------------------
+  const KDL::Vector gravity_in_base = world_to_base * KDL::Vector(0.0, 0.0, -9.81);
+  const KDL::Vector tilt = gravity_in_base - nominal_gravity_;
+  KDL::SetToZero(tilt_torque_);
+  for (unsigned int axis = 0; axis < unit_acceleration_models_.size(); ++axis)
+  {
+    if (tilt(axis) == 0.0)
+      continue;
+    if (unit_acceleration_models_[axis]->JntToGravity(joint_msr_.q, translation_torque_) != 0)
+      return false;
+    // The unit models carry a field of -e_axis, so G(v) = -sum v_a G_a.
+    tilt_torque_.data -= tilt(axis) * translation_torque_.data;
+  }
+
+  // --- weights ------------------------------------------------------------
+  // The tool term splits cleanly by base axis only in the translation-only
+  // case, which is the one the translation weights were identified in. With
+  // rotation present the pieces are not separable per axis, so the
+  // translation weights apply to the part driven by a_O and the rotation
+  // weights to the part driven by omega and alpha, each taken as the whole
+  // piece it dominates. A single weight on everything is what
+  // inertia_rotation_gain = inertia_feedforward_gain reproduces.
+  const double translation_weight = (compensation.gain[0] + compensation.gain[1]
+                                     + compensation.gain[2]) / 3.0;
+  const double rotation_weight = (inertia_rotation_gain_[0] + inertia_rotation_gain_[1]
+                                  + inertia_rotation_gain_[2]) / 3.0;
+  model_torque_.data = tool_torque_.data + field_torque_.data + tilt_torque_.data;
+  const bool rotating = alpha.Norm() > 0.0 || omega.Norm() > 0.0 || tilt.Norm() > 0.0;
+  const double weight = rotating ? rotation_weight : translation_weight;
+  inertial_torque_.data = weight * model_torque_.data;
+  return inertial_torque_.data.allFinite() && model_torque_.data.allFinite();
+}
+
 bool CartesianVelocityControllerSim::computeInertialTorque(const KDL::Vector& base_acceleration,
     const InertiaCompensation& compensation,
     sim_cartesian_velocity_control::InertiaExperimentState* experiment)
@@ -867,10 +1194,82 @@ void CartesianVelocityControllerSim::writeVelocityCommands(const ros::Time& time
     experiment->raw_axis_offset = experiment->mapped_axis_offset = 0.0;
   }
 
-  const bool model_valid = fresh_input && dt > 0.0 && reference_unconstrained_ &&
-                           (compensation.any() || experiment) &&
-                           computeInertialTorque(input->linear, compensation, experiment);
-  const bool compensate_inertia = model_valid && compensation.any();
+  // Which law runs. Off produces no torque but keeps publishing, so a paired
+  // experiment has a control condition. SixDof needs its rotational inputs
+  // fresh as well; without them it falls back to Legacy rather than dropping
+  // the compensation, since the linear term is the dominant one and is still
+  // valid on its own.
+  bool six_dof_ready = false;
+  bool six_dof_excited = false;
+  KDL::Vector base_linear = KDL::Vector::Zero();
+  KDL::Vector base_omega = KDL::Vector::Zero();
+  KDL::Vector base_alpha = KDL::Vector::Zero();
+  KDL::Rotation world_to_base = KDL::Rotation::Identity();
+  if (base_feedforward_mode_ == BaseFeedforwardMode::SixDof)
+  {
+    const auto* rotation = base_rotation_.readFromRT();
+    const auto age = [&](const ros::Time& stamp) {
+      return !stamp.isZero() && stamp <= time && (time - stamp).toSec() <= max_base_rotation_age_;
+    };
+    // The attitude is what this mode cannot do without: it is the only way to
+    // know where gravity points in root_name. The angular acceleration and
+    // the linear acceleration are each taken as zero when absent, because
+    // "the gantry is not rotating" and "the gantry is not translating" are
+    // legitimate states with their own correct answers - a pure rotation
+    // publishes no linear acceleration and a pure translation publishes no
+    // angular one, and gating on either would make the mode produce nothing
+    // for exactly the cases it exists for.
+    if (rotation && age(rotation->pose_stamp))
+    {
+      world_to_base = rotation->world_to_base;
+      base_omega = world_to_base * rotation->angular_velocity;
+      if (age(rotation->acceleration_stamp))
+        base_alpha = world_to_base * rotation->angular_acceleration;
+      else
+        ROS_WARN_THROTTLE(10.0, "Cartesian velocity controller: no fresh base angular "
+                                "acceleration, taking it as zero");
+      if (fresh_input)
+        base_linear = input->linear;
+      six_dof_ready = true;
+      // Something has to be moving, or tilted, for there to be anything to
+      // compensate. Checked here rather than inside the torque so that the
+      // zero-motion case costs nothing and provably produces nothing.
+      const KDL::Vector tilt = world_to_base * KDL::Vector(0.0, 0.0, -9.81) - nominal_gravity_;
+      six_dof_excited = base_linear.Norm() > 0.0 || base_omega.Norm() > 0.0 ||
+                        base_alpha.Norm() > 0.0 || tilt.Norm() > 1e-9;
+    }
+    else
+      ROS_WARN_THROTTLE(5.0, "Cartesian velocity controller: six-axis base feedforward has no "
+                             "fresh base attitude, using the translation law for this cycle");
+  }
+
+  // The translation law needs a non-zero linear acceleration to have anything
+  // to weight; the six-axis law needs any of the six to be excited and either
+  // weight set to be non-zero. inertiaCompensation()'s magnitude and
+  // alignment gate is a translation-domain idea, so six_dof builds its
+  // weights directly.
+  const bool rotation_weighted = inertia_rotation_gain_[0] != 0.0 ||
+                                 inertia_rotation_gain_[1] != 0.0 ||
+                                 inertia_rotation_gain_[2] != 0.0;
+  if (six_dof_ready && !experimental)
+  {
+    for (std::size_t i = 0; i < compensation.gain.size(); ++i)
+    {
+      compensation.gain[i] = inertia_feedforward_gain_[i];
+      compensation.project_translation[i] = false;   // see computeSixDofTorque
+    }
+  }
+  const bool weighted = six_dof_ready ? (compensation.any() || rotation_weighted)
+                                      : compensation.any();
+  const bool runnable = base_feedforward_mode_ != BaseFeedforwardMode::Off &&
+                        dt > 0.0 && reference_unconstrained_ &&
+                        (six_dof_ready ? six_dof_excited : fresh_input) &&
+                        (weighted || experiment);
+  const bool model_valid = runnable &&
+      (six_dof_ready ? computeSixDofTorque(base_linear, base_omega, base_alpha,
+                                           world_to_base, compensation)
+                     : computeInertialTorque(input->linear, compensation, experiment));
+  const bool compensate_inertia = model_valid && weighted;
   if (experiment)
   {
     experiment->model_valid = model_valid;
@@ -885,6 +1284,8 @@ void CartesianVelocityControllerSim::writeVelocityCommands(const ros::Time& time
     state->header.stamp = time;
     state->active = compensate_inertia;
     state->static_mapping = static_inertia_mapping_;
+    state->mode = base_feedforward_mode_ == BaseFeedforwardMode::Off ? "off"
+                : six_dof_ready ? "six_dof" : "legacy";
   }
   if (state || experiment)
     last_inertia_state_time_ = time;
@@ -953,6 +1354,12 @@ void CartesianVelocityControllerSim::writeVelocityCommands(const ros::Time& time
         state->inertial_torque[i] = compensate_inertia ? model_torque_(i) : 0.0;
         state->commanded_torque[i] = torque;
         state->torque_clip_count[i] = torque_clip_count_[i];
+        // The three pieces, so a sign error in one is visible. Only the
+        // six-axis law fills them; the translation law leaves them zero.
+        const bool split = compensate_inertia && six_dof_ready;
+        state->tool_torque[i] = split ? tool_torque_(i) : 0.0;
+        state->field_torque[i] = split ? field_torque_(i) : 0.0;
+        state->tilt_torque[i] = split ? tilt_torque_(i) : 0.0;
       }
       if (experiment)
       {

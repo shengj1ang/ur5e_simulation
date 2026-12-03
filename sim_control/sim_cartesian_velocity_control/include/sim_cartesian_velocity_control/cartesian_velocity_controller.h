@@ -19,6 +19,8 @@
 #include <kdl/chainfksolverpos_recursive.hpp>
 #include <kdl/chainjnttojacdotsolver.hpp>
 #include <kdl/chainjnttojacsolver.hpp>
+#include <kdl/chainidsolver_recursive_newton_euler.hpp>
+#include <sim_bringup/BaseMotionState.h>
 #include "sim_cartesian_velocity_control/kinematic_chain_controller_base.h"
 #include <realtime_tools/realtime_buffer.h>
 #include <realtime_tools/realtime_publisher.h>
@@ -177,6 +179,17 @@ private:
     bool any() const { return gain[0] != 0.0 || gain[1] != 0.0 || gain[2] != 0.0; }
   };
 
+  /** What the base feedforward models. `base_feedforward_mode` selects it.
+   *
+   * Legacy is the translation-only law, unchanged and still the default: it
+   * is what every archived result was measured with, so it has to stay
+   * reachable and bit-identical for the stage 1 comparison to mean anything.
+   * SixDof adds the rotational terms - see computeSixDofTorque(). Off leaves
+   * the torque at zero while keeping the diagnostics publishing, which is the
+   * control condition for a paired experiment.
+   */
+  enum class BaseFeedforwardMode { Off, Legacy, SixDof };
+
   bool loadInertiaWeights(ros::NodeHandle& n);
   InertiaCompensation inertiaCompensation(const KDL::Vector& acceleration) const;
   void baseAccelerationCallback(const geometry_msgs::Vector3StampedConstPtr& msg);
@@ -185,6 +198,15 @@ private:
   bool computeInertialTorque(const KDL::Vector& base_acceleration,
                             const InertiaCompensation& compensation,
                             sim_cartesian_velocity_control::InertiaExperimentState* experiment);
+  bool setupSixDof(ros::NodeHandle& n);
+  void baseMotionCallback(const sim_bringup::BaseMotionStateConstPtr& msg);
+  void baseAngularAccelerationCallback(const geometry_msgs::Vector3StampedConstPtr& msg);
+  /** The six-axis torque, as three pieces kept apart. See the .cpp. */
+  bool computeSixDofTorque(const KDL::Vector& base_acceleration,
+                           const KDL::Vector& angular_velocity,
+                           const KDL::Vector& angular_acceleration,
+                           const KDL::Rotation& world_to_base,
+                           const InertiaCompensation& compensation);
 
   /**
    * Write velocity commands through a position interface
@@ -197,6 +219,25 @@ private:
     KDL::Vector linear = KDL::Vector::Zero();
   };
   realtime_tools::RealtimeBuffer<BaseAcceleration> base_acceleration_;
+
+  /** The base's rotational state, for SixDof. Linear motion keeps coming from
+   * base_acceleration_, so the two modes share that input exactly.
+   *
+   * Both halves arrive in `world` - the pose and twist from
+   * /gantry/base_motion_state, the angular acceleration from
+   * /gantry/target_angular_acceleration - and are rotated into root_name with
+   * `world_to_base` when they are used, not when they arrive, so one stale
+   * rotation cannot silently mis-rotate a fresh rate.
+   */
+  struct BaseRotation
+  {
+    ros::Time pose_stamp;
+    ros::Time acceleration_stamp;
+    KDL::Rotation world_to_base = KDL::Rotation::Identity();
+    KDL::Vector angular_velocity = KDL::Vector::Zero();      // world
+    KDL::Vector angular_acceleration = KDL::Vector::Zero();  // world
+  };
+  realtime_tools::RealtimeBuffer<BaseRotation> base_rotation_;
   realtime_tools::RealtimeBuffer<bool> static_mapping_requested_{false};
   realtime_tools::RealtimeBuffer<sim_cartesian_velocity_control::InertiaExperimentSetting> experiment_requested_;
   sim_cartesian_velocity_control::InertiaExperimentSetting experiment_setting_;
@@ -224,6 +265,27 @@ private:
   std::unique_ptr<KDL::ChainJntToJacSolver> inertia_jacobian_solver_;
   KDL::Jacobian inertia_jacobian_;
   std::array<std::unique_ptr<KDL::ChainDynParam>, 3> unit_acceleration_models_;
+  // SixDof only. The RNE solver carries zero gravity: gravity reaches the
+  // torque through the unit models above, so that it can be rotated with the
+  // base instead of being fixed at construction.
+  BaseFeedforwardMode base_feedforward_mode_ = BaseFeedforwardMode::Legacy;
+  std::array<double, 3> inertia_rotation_gain_{{1.0, 1.0, 1.0}};
+  KDL::Vector nominal_gravity_{0.0, 0.0, -9.81};
+  double max_base_rotation_age_ = 0.05;
+  std::unique_ptr<KDL::ChainFkSolverPos_recursive> link_pose_solver_;
+  std::unique_ptr<KDL::ChainJntToJacSolver> link_jacobian_solver_;
+  std::unique_ptr<KDL::ChainIdSolver_RNE> inverse_dynamics_;
+  KDL::Jacobian link_jacobian_;
+  KDL::Jacobian tip_jacobian_;
+  KDL::Wrenches link_wrenches_;
+  KDL::Wrenches no_wrenches_;
+  KDL::JntArray field_torque_;       // the per-link inertial field's share
+  KDL::JntArray field_reference_;    // the same call with no external wrench
+  KDL::JntArray tool_torque_;        // holding the tool still
+  KDL::JntArray tilt_torque_;        // gravity rotating in root_name
+  KDL::JntArray zero_rates_;
+  ros::Subscriber base_motion_subscriber_;
+  ros::Subscriber base_angular_acceleration_subscriber_;
   std::unique_ptr<realtime_tools::RealtimePublisher<
       sim_cartesian_velocity_control::InertialFeedforwardState>> inertia_state_pub_;
   std::unique_ptr<realtime_tools::RealtimePublisher<

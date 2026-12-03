@@ -1,12 +1,15 @@
 # Six-axis base dynamics feedforward — derivation and design
 
-**Status: derived and specified, not implemented.** What exists today is the
-translation-only feedforward audited in
-[the stage 1 and 2 record](README.md#14-computeinertialtorque---inputs-formula-signs-frames).
-This document is what a rotational one has to compute, which terms matter at
+**Status: implemented.** `computeSixDofTorque()` in
+`sim_cartesian_velocity_control/src/cartesian_velocity_controller.cpp`, selected
+by `base_feedforward_mode: six_dof`. The translation-only law it extends is
+audited in
+[the stage 1 and 2 record](README.md#14-computeinertialtorque---inputs-formula-signs-frames)
+and remains the default. This document is the derivation, which terms matter at
 the amplitudes this project uses, how it avoids double-counting the
-compensations already in the loop, and one latent bug the six-axis model
-introduced that it must fix. See "Not implemented" at the end.
+compensations already in the loop, one latent bug the six-axis model introduced
+that it fixes, and what is verified. See "What is and is not verified" at the
+end.
 
 ## 1  Conventions
 
@@ -141,10 +144,18 @@ each cycle without rebuilding the solver.
 convention matters and is easy to get wrong: `/usr/include/kdl/
 chainidsolver_recursive_newton_euler.hpp:37,56` states the external wrenches
 are **"expressed in the segments reference frame"**, so each wrench must be
-rotated into its own segment's frame and referred to that segment's origin —
-`f_ext[i] = F_i.Inverse() * wrench_in_B` with `F_i` the segment's pose in `B`,
-since KDL's `Frame * Wrench` moves a wrench from the frame's local
-coordinates to its parent and shifts the moment with it.
+rotated into its own segment's frame and referred to that segment's origin.
+
+**And the sign is not the one you would guess.** KDL's RNE *subtracts* `f_ext`
+in its recursion — `f_ext` is the wrench the environment exerts on the segment
+and the returned torques are what the joints must supply — so feeding a force
+field in as `f_ext` yields the torque needed to **hold against** it, which is
+the same sense as `JntToGravity` for that field, not its negative. This was
+got wrong first: the test below compared against the negative and the two
+agreed to the last digit in magnitude while differing in sign at every joint
+and every posture. Had the test been written after the implementation, or
+skipped, the whole rotational feedforward would have pushed the arm the wrong
+way, and that is a failure mode that looks like a tuning problem.
 
 Isolating the `f_ext` contribution, so the arm's own Coriolis and gravity do
 not come along:
@@ -252,17 +263,110 @@ because a sign error in one of them is invisible in their sum.
 - **Mixed**, for cross terms.
 - Each against `off` and `legacy`, paired, same waveform and seed.
 
-## Not implemented
+## What is and is not verified
 
-Everything above is derivation and specification. No code was written for it.
-The reason is honest rather than technical: the pieces that would make it
-trustworthy — the `f_ext` convention test, the zero-motion and
-pure-translation degeneracy checks, and the stage 1 regression — are the bulk
-of the work, and a feedforward with an unverified sign in one term is worse
-than none, because it quietly degrades the result it is supposed to improve
-and the degradation looks like tuning.
+**Verified, and it caught a real error.** `test_inertial_wrench.cpp`, three
+identities, no simulator:
 
-What is ready to build on: the state interface it needs now exists and is
-clean (`BaseMotionState`, §1), the analytic `α` it should consume is already
-published, the term magnitudes in §6 say what to write first, and §5 is a bug
-worth fixing whether or not the rest follows.
+- a uniform field applied as per-segment `f_ext` equals KDL's own gravity
+  torque for that field, over four fields and four postures, to 1e-9;
+- the `RNE(f_ext) - RNE(0)` subtraction removes the arm's own dynamics, checked
+  with a non-zero joint velocity so there is something to remove;
+- the three unit-axis solvers span any field, including an 8 mrad tilt, which
+  is what §5's correction relies on.
+
+The first of these failed on the first run, against the negative of the right
+answer, which is how the sign in §4 was found. Had the implementation been
+written first and the test after, or skipped, the rotational feedforward would
+have pushed the arm the wrong way.
+
+**Verified by construction.** The translation degeneracy is algebraic, not
+approximate. With `omega = alpha = 0` and no tilt, the field piece is
+`RNE(f_ext)-RNE(0)` for the uniform field `-a_O`, which the first identity
+makes exactly `G(-a_O)`, and the tool piece expands to
+`sum_axis a_O(axis) M J#(-e_axis)` plus the Jacobian-derivative bias. Summed,
+that is term for term what `computeInertialTorque()` builds. The two laws
+therefore agree on the unprojected, equally weighted model torque.
+
+**Partly verified: the live Gazebo checks.** `run_six_dof_feedforward.sh` now
+brings the six-axis model up, switches the arm to the Cartesian controller in
+`six_dof`, moves to the SRDF `init` pose and runs the six cases of SS10.
+Four of the six checks pass, including every tilt check: the tilt torque
+tracks the measured tilt in all six cases, which is the piece SS5 exists for.
+Measured peaks, in N*m, from
+`experiment_results/stage4_checks/six-dof-feedforward-checks.csv`:
+
+| case        | tool  | field | tilt | total | active | max tilt |
+|-------------|-------|-------|------|-------|--------|----------|
+| zero        |  9.94 |  1.49 | 1.25 |  9.64 |  5.2%  | 47.1 mrad |
+| translation |  8.11 |  1.39 | 0.65 |  6.87 |  7.1%  | 36.9 mrad |
+| roll        |  3.80 |  0.82 | 0.60 |  4.30 |  8.8%  | 31.4 mrad |
+| pitch       |  6.26 |  1.45 | 0.82 |  7.20 |  6.1%  | 29.6 mrad |
+| yaw         | 10.19 |  1.10 | 0.73 |  9.30 |  7.4%  | 33.1 mrad |
+| mixed       | 15.20 |  2.41 | 1.00 | 13.69 |  6.7%  | 34.2 mrad |
+
+Getting this far found four integration faults, three of them in the
+controller rather than the harness:
+
+- the mode fell back to the translation law whenever the angular acceleration
+  topic was silent, which is exactly what a pure-translation run looks like,
+  so `six_dof` never ran for the case its degeneracy is defined by;
+- the whole compensation path gated on a non-zero *linear* acceleration, so a
+  pure rotation - the case this stage exists for - produced nothing at all.
+  The gate now asks whether any of the six is excited and either weight set is
+  non-zero;
+- with the base still, `q_ddot_ref` degenerates to `J#(-J_dot q_dot)`, a
+  function of arm velocity alone, and the tool piece was applying it
+  unconditionally: 7.5 N*m with the gantry commanded nothing. `legacy` is
+  immune because its bias is split by each axis' share of `|a_O|^2` and so
+  vanishes with it. The tool and field pieces are now gated on actual base
+  motion; the tilt piece is not, because a base that only *leans* still needs
+  the gravity correction;
+- the harness drove the arm from its all-zeros spawn pose, which for a UR5e is
+  fully extended and singular, and then hit an actionlib sim-time deadline
+  race: `action_client.py:591` computes `timeout_time = get_rostime() +
+  timeout` once, and under `use_sim_time` `get_rostime()` is 0 until the first
+  `/clock`, so the deadline lands at t = 60 s while bringup is already at
+  t = 230 s and `:626` fires immediately against a server that is running and
+  publishing `/status` at 5 Hz. It now waits for the clock before building the
+  client, as `gantry_disturbance.py` already did, and moves to `init` first.
+
+**Not verified: the signs and degeneracies of SS10.** Two checks still fail -
+`zero` reports 9.94 N*m of tool and 1.49 N*m of field torque where SS10 asks
+for nothing. The gate is working; the premise is not. With no disturbance node
+running there is no commanded acceleration and no published angular
+acceleration, so the gate can only have opened on a non-zero measured angular
+velocity: the base is not still. It sags and settles under the arm's own
+weight, 29.6 to 47.1 mrad across the six cases, and the pose-derived rate
+follows that. "The gantry was commanded nothing" is therefore not "the base is
+not moving", and the SS10 `zero` case needs restating against what the base
+actually does before it can judge anything.
+
+**Blocker: the gimbal does not hold attitude, so the plant cannot yet judge
+the law.** `active_pct` is 5.2 to 8.8 per cent - the IK comes back velocity
+limited on roughly 92 per cent of cycles even at the `init` pose, so
+`reference_unconstrained_` is false and the torques above are peaks over a
+small minority of cycles. The chain is the 30 to 47 mrad sag above: the
+world-frame PID chases the attitude error, commands too large a Cartesian
+velocity, and the IK saturates. At 47 mrad the apparent lateral gravity is
+`9.81 sin(0.047) = 0.46 m/s^2`, which is the same size as the 0.25 to
+0.47 m/s^2 this configuration commands - the sag is as large as the
+disturbance under study, not the 8 mrad SS5 was sized for. This is a stage 3
+plant problem that stage 4 surfaced: stage 3 never ran the arm controller on
+the six-axis model. Until the roll and pitch position loops hold attitude
+under load, no stage 4 result on this plant is worth scoring.
+
+**Not verified: the stage 1 regression.** `legacy` is unchanged by inspection -
+in that mode `six_dof_ready` is false, so both the gate and the torque take
+exactly the paths they did before, and `base_feedforward_mode` defaults to
+`legacy` - but the paired baseline has not been re-run to confirm it.
+
+**Known gap: the weighting is coarser than legacy's.** `legacy` weights each
+base axis separately, with the closed-loop `[-2, -0.75, 1]`, and projects x
+and y onto the disturbance direction. `six_dof` cannot: once the base rotates,
+the tool and field pieces are not separable per base axis, so it applies the
+mean of the translation weights to a translation-dominated cycle and the mean
+of `inertia_rotation_gain` otherwise, and does not project. For a
+pure-translation comparison to be like-for-like, set the three translation
+weights equal and leave `inertia_project_translation` empty; otherwise the two
+laws differ by the projection and the weight spread, not by the physics.
