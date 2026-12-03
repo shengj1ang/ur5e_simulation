@@ -35,6 +35,8 @@ export_stage6.py <sweep> --out <dir> --rate 50 --include-unclean
 | Flag | Default | What it does |
 |---|---|---|
 | `--rate` | 200 | Hz of the aligned grid. 200 is the fastest input stream; 50 matches the slowest and makes every hold exact |
+| `--base-fit-window` | 15 | the pose-fit window `base_motion_state.py` ran with, which sets how long after its stamp a fitted base sample becomes readable: `(N-1)/2` samples. Its own default |
+| `--base-fit-lag` | derived | override that delay in seconds. `0` aligns the base state on its stamp, as exports before this flag did |
 | `--holdout` | `seed:29185063` | `seed:N`, `case:NAME`, `family:translation\|rotation\|mixed\|frequency\|pulse\|zero`, `band:nominal\|low\|high`, `kind:steady\|pulse`, `axis:x\|roll\|...`, `reserved:band\|phase\|any`; repeatable, and **replaces** the default. A rule that matches no run is refused rather than silently ignored |
 | `--with-command` | off | also regenerate the commanded disturbance analytically |
 | `--sample SEED/CASE` | - | also write that condition's three modes as CSV, for reading by eye |
@@ -44,12 +46,12 @@ export_stage6.py <sweep> --out <dir> --rate 50 --include-unclean
 ## What one row is
 
 One row is one instant, at 200 Hz, carrying everything a controller or a learner could have
-known at that instant plus the error that resulted. 45 channels, 163 scalar columns:
+known at that instant plus the error that resulted. 46 channels, 164 scalar columns:
 
 | Group | Channels |
 |---|---|
 | Time | `t`, `scored` |
-| Staleness | `age_base`, `age_ee`, `age_controller`, `age_joints` |
+| Staleness | `age_base`, `age_base_available`, `age_ee`, `age_controller`, `age_joints` |
 | Disturbance, realised | `base_position`, `base_quat`, `base_velocity`, `base_omega`, `base_accel`, `base_alpha`, `base_valid` |
 | Disturbance, commanded | `cmd_base_displacement/velocity/accel`, `cmd_rot_angle/rate/accel` |
 | Joint state | `arm_position`, `arm_velocity`, `arm_velocity_diff`, `arm_effort`, `gantry_position`, `gantry_velocity`, `gantry_effort` |
@@ -64,11 +66,46 @@ for `base_accel`, and joint space in a fixed order: the arm is
 `shoulder_pan, shoulder_lift, elbow, wrist_1, wrist_2, wrist_3`, the gantry is
 `x, y, z, r, pitch, roll` - where `r` is yaw, because there is no `yaw_joint`.
 
+Both components of the end-effector error are measured against what Stage 5 actually scored
+the run against: `ee_position_error` against the target position in `stage5-checks.csv`, and
+`ee_rotation_error` against `held.target_quaternion` in that run's `conditions.yaml` - the
+attitude it latched at handover. Earlier exports used the run's first aligned pose as the
+orientation reference instead, which approximates the handover attitude up to however far the
+arm had already moved by the first grid point all four streams share.
+
+That approximation was worth up to **4.66 mrad**. Recomputing both ways over the 171 runs,
+the orientation RMS moves by a median 4.84% of the metric, 31.35% at the 95th percentile and
+**99.01% at worst** - the worst cases are the `zero` conditions, where the metric is small
+enough that the first-aligned-pose reference absorbed nearly all of it:
+
+| Run | Orientation RMS now | Change from the old reference |
+|---|---|---|
+| `7310411/zero/off` | 4.704 mrad | +4.657 |
+| `29185063/zero/legacy` | 4.574 mrad | +4.500 |
+| `60241/zero/legacy` | 3.923 mrad | +3.879 |
+| `7310411/pulse_rot/six_dof` | 12.589 mrad | -2.501 |
+
+**No Stage 5 result moves.** Stage 5 always scored orientation against the latched quaternion;
+only this export's channel was derived. The paired findings in
+[`stage5_batch.md`](stage5_batch.md) are unaffected - it was the training data that
+understated the orientation error, not the report.
+
+The fix is checkable rather than asserted. `index.csv` carries `orientation_rms_mrad`
+recomputed from the exported channel beside `harness_orientation_rms_mrad` from Stage 5's own
+scoring, with their difference in `orientation_delta_mrad`. Over the 171 runs they agree to a
+median **0.0034 mrad**, 0.0467 at the 95th percentile and **0.0828 mrad at worst**, on a
+metric running 3-13 mrad. What is left is resampling - Stage 5 scored 50 Hz pose samples in
+its own window, this is the 200 Hz grid in the `scored` one - not a difference of definition.
+`checks.json` reports the worst as `worst_orientation_delta_mrad`, and
+`rotation_reference` names which reference each run used; all 171 read `latched target`.
+
 ## Alignment
 
 The inputs run at 200 Hz (fitted base state), 125 Hz (controller diagnostics) and 50 Hz
 (ground-truth pose and `/joint_states`). They are resampled onto one grid by **causal
-zero-order hold**: the value at grid time `t` is the last sample stamped at or before `t`.
+zero-order hold**: the value at grid time `t` is the last sample **readable** by `t`. For the
+three measured streams that is the last sample stamped at or before `t`. For the fitted base
+state it is not, and the difference is 35 ms - see below.
 
 Nothing is interpolated, because a learner fed an interpolated state is fed information from
 the future. Nothing is averaged, because these are the values a controller running at `t`
@@ -76,16 +113,75 @@ could actually have read.
 
 What that costs is recorded, not hidden. Each stream has an `age_*` channel giving the
 seconds between the grid point and the sample held there, so a consumer can see exactly how
-stale each input was and drop rows where it matters. The expected bound is the slowest
-stream's period, **0.0200 s**, from the 50 Hz pose and joint streams, and 168 of the 171 runs
-sit exactly there. Three exceed it, the worst at 0.046 s, which is a dropped publish on a
-50 Hz stream, not a resampling error; `checks.json` reports the worst as
-`worst_sample_age_s` and `index.csv` per run, so a consumer who needs a hard bound can filter
-on `age_ee` and `age_joints` directly. Median ages are 0.0100 s for the pose, 0.0030 s for the
-base state.
+stale each input was and drop rows where it matters.
 
-Grid points before a stream's first sample are `NaN`, with a `NaN` age - never the first
-value, so an unfilled start cannot be mistaken for data.
+Two bounds, because the fitted stream has two answers:
+
+- **How long the sample had been readable.** `age_base_available` for the base state, the
+  plain `age_*` for the measured streams. The expected bound is the slowest stream's period,
+  **0.0200 s**, from the 50 Hz pose and joint streams, and 168 of the 171 runs sit exactly
+  there. Three exceed it, the worst at **0.046 s**, which is a dropped publish on a 50 Hz
+  stream, not a resampling error. `checks.json` reports it as `worst_wait_s`. This is the
+  number the pre-fix export reported as `worst_sample_age_s`, and the fix did not move it:
+  the hold is no staler, it is labelled honestly.
+- **How old the state is.** `age_base`, measured from the sample's own stamp and so never
+  below the 35 ms fit lag: measured **0.0350 s to 0.0810 s** across the 171 runs.
+  `checks.json` reports the worst as `worst_sample_age_s`, which is why that field now reads
+  0.081 rather than 0.046.
+
+Median readable ages are 0.0100 s for the pose and 0.0030 s for the base state.
+
+Grid points before a stream's first **readable** sample are `NaN`, with a `NaN` age - never
+the first value, so an unfilled start cannot be mistaken for data. The base lag therefore
+costs seven grid points at the very start of each run. Checked over all 171 exported runs:
+**no `scored` row has a `NaN` in any channel**, base included, because the scored window
+begins long after the ramps the grid starts in. The cost is paid entirely in pre-ramp rows.
+
+### The fitted base state is held on when it was readable, not on its stamp
+
+`base_motion_state.py` fits a quadratic over a window of pose samples and publishes the
+**centre** one, carrying that centre sample's own Gazebo stamp. That is the correct stamp -
+the fit is symmetric about it, so its group delay there is zero at every frequency, which is
+the whole reason the node is built that way. But the message cannot exist until the newest
+sample in the window has arrived, `(window-1)/2` samples after the centre. At the shipped
+window of 15 and a 200 Hz pose stream that is 7 samples: **0.0350 s**, confirmed from the
+recorded stamps (median step 0.005000 s exactly).
+
+So holding the base state on its stamp hands the consumer base state from 35 ms in its own
+future - seven rows of it on this grid, and exactly the quantity a learner would exploit and
+a controller could not. The hold now takes the last base sample stamped at or before
+`t - lag`, with the lag measured from the stream's own median step so it follows the real
+rate rather than an assumed 200 Hz. `index.csv` records `base_fit_lag_s` per run; all 171
+read 0.035.
+
+**This was not a cosmetic 35 ms.** Measured on seed 60241 `six_dof`, as the RMS change in the
+held value against that channel's own standard deviation over the same run:
+
+| Channel | `zero` | `rpy` | `trans_xyz` | `mixed` | `pulse_trans` | `trans_xyz_high` |
+|---|---|---|---|---|---|---|
+| `base_position` | 0.08x | 0.18x | 0.26x | 0.26x | 0.16x | 0.45x |
+| `base_velocity` | 0.95x | 0.55x | 0.32x | 0.33x | 0.35x | 0.59x |
+| `base_omega` | 0.94x | 0.45x | 0.92x | 0.76x | 0.94x | 0.96x |
+| `base_accel` | 1.45x | 1.24x | 0.39x | 0.51x | 0.88x | 0.92x |
+| `base_alpha` | 1.99x | 1.94x | 1.94x | 1.78x | 1.89x | 1.53x |
+
+In absolute terms the shift moves `base_velocity` by about 11 mm/s RMS, `base_omega` by
+22-98 mrad/s and `base_accel` by 121-333 mm/s^2. Position barely moves - 0.7-1.2 mm against
+disturbance amplitudes of 6-20 mm - which is why the error was easy to miss while only
+looking at pose. The derivative channels are a different matter, and they are precisely what
+an inertial feedforward law consumes: at the disturbance frequencies 35 ms is a large
+fraction of a period, so a shift that size is close to a phase error, and `base_omega` moves
+by very nearly its own variation on five of these six cases.
+
+A caveat on the bottom row, so it is not read as "`base_alpha` was 190% wrong". An
+uncorrelated shift would give about 1.41x; above that the shifted and unshifted series are
+anti-correlated, which puts most of `base_alpha`'s content at a period near twice the lag -
+about 14 Hz, the top of what a 15-sample quadratic passes. That content is mostly fit
+artefact rather than base dynamics. The ratio says `base_alpha` is noisy, which was already
+known; the rows above it are the ones that say the alignment mattered.
+
+`--base-fit-lag 0` reproduces the old alignment exactly, for anyone who wants to measure the
+difference on their own metric rather than take this table's word for it.
 
 The grid spans the **whole run, ramps included**, with `scored` marking the window Stage 5
 scored. Whether to train on the ramps is the consumer's choice; dropping them here would
@@ -274,7 +370,7 @@ set whose rows are meant to describe ordinary operation.
 | `runs/<seed>-<case>-<mode>.npz` | one aligned run, compressed, loads with `numpy.load` alone |
 | `unclean/<seed>-<case>-<mode>.npz` | same, for quarantined runs |
 | `schema.yaml` | every channel's unit, frame and note; joint orders; alignment and split semantics |
-| `index.csv` | one row per exported run: counts, family, band, kind, hold-out flag, waveform hash, worst sample age, empty channels, `scored_from`, the pre-case base rate held and released and its decay, the cleanliness verdict and its reason, Stage 5's own flag, a digest of `cmd_final` |
+| `index.csv` | one row per exported run: counts, family, band, kind, hold-out flag, waveform hash, worst sample age and worst wait, empty channels, `scored_from`, `base_fit_lag_s`, `rotation_reference`, the exported and scored orientation RMS and their difference, the pre-case base rate held and released and its decay, the cleanliness verdict and its reason, Stage 5's own flag, a digest of `cmd_final` |
 | `split.csv` | one row per condition: side, reason, modes, completeness, row counts |
 | `checks.json` | the integrity results, including the leakage test |
 | `problems.csv` | runs that could not be exported, with the reason - absent when none failed |
@@ -283,7 +379,7 @@ set whose rows are meant to describe ordinary operation.
 The copies checked into this directory are prefixed `stage6-`: `stage6-schema.yaml`,
 `stage6-index.csv`, `stage6-checks.json`, `stage6-split.csv` plus
 `stage6-split-{band,any,family,pulse,combined}.csv` for the other five hold-outs, and
-`stage6-sample-60241-pulse_trans-{off,legacy,six_dof}.csv`, so the 163 columns and the shared
+`stage6-sample-60241-pulse_trans-{off,legacy,six_dof}.csv`, so the 164 columns and the shared
 grid are readable without the 136 MB of `.npz` behind them, which stays on the VM. **Note that
 `--sample` itself writes the whole run** - 748-754 rows for this case at 200 Hz, ramps included
 - and the copies here are trimmed to the first 200 *scored* rows (1 s) of each mode to keep
@@ -307,7 +403,11 @@ keep = (run['scored'] > 0) & (run['age_ee'] < 0.02)
 |---|---|
 | `conditions_on_both_sides` | must be 0: no condition may appear in train and test |
 | `incomplete_conditions` | conditions missing one of the three modes, with what is missing and why |
-| `worst_sample_age_s` | the staleness bound over every run and channel |
+| `worst_sample_age_s` | how old the held state was, over every run and channel. Includes the base fit lag, so it does not go below it |
+| `worst_wait_s` | how long the held sample had been readable, over every run and channel. The bound that says the hold kept up with the grid |
+| `base_fit_lag_s` | every distinct base lag the export used - one value if the whole sweep ran at one pose rate |
+| `rotation_reference` | every distinct orientation reference used; `latched target` is the intended one |
+| `worst_orientation_delta_mrad` | the exported orientation RMS against the one Stage 5 scored, worst run. A difference of definition would show here |
 | `unclean_runs_excluded` | how many runs were quarantined |
 | `failed_exports` | runs whose traces could not be aligned, listed in `problems.csv` |
 | `empty_channels` | per run, channels that came out all-`NaN` |
@@ -322,6 +422,15 @@ scored from the recorded window, with no whole-run fallback. The default split i
 **38 train / 19 test conditions**, 199,634 train rows (129,600 scored) against 94,468 test
 rows (61,200 scored). `problems.csv` is absent because nothing failed.
 
+On the two alignment and reference fields: `base_fit_lag_s` is `[0.035]` and
+`rotation_reference` is `["latched target"]` - one value each, so every run was exported the
+same way and none fell back. `worst_wait_s` is 0.046 and `worst_sample_age_s` 0.081, which
+differ by exactly the lag. `worst_orientation_delta_mrad` is **0.0671**.
+
+The counts are unchanged from the export before these fixes - same 171 runs, same 3
+quarantined, same 38/19 split, same row totals. That is the expected result: the fixes change
+what the values in each row are, not which rows exist.
+
 ## Limitations
 
 1. **`arm_velocity` and `gantry_velocity` are wrong as published and exported anyway.** The
@@ -335,9 +444,13 @@ rows (61,200 scored). `problems.csv` is absent because nothing failed.
    poses differ by the `settle_spread_mm` Stage 5 records - a median 4.25 mm in the first
    sweep. A model learning an absolute error target across modes will see that spread; one
    learning the error's *response* to the disturbance will not.
-3. **`ee_rotation_error` is relative to each run's first aligned pose,** because Stage 5
-   records the target position as components but not the target quaternion. That is the
-   handover attitude, so it is the right reference, but it is derived rather than read.
+3. **`base_omega` and `base_accel` still describe the base 35 ms before the row they sit
+   on.** Aligning on readability removes the look-ahead; it cannot remove the delay itself,
+   which is a property of the fit and is what a controller would also have faced. A model
+   trained on these channels is learning from state that is genuinely 35-81 ms old, and
+   `age_base` says so per row. Shortening it means a shorter fit window, which trades the
+   lag against the noise the window exists to suppress - `base_motion_state.py`'s own
+   docstring tabulates that trade.
 4. **Only `scored` rows are directly comparable to Stage 5's numbers.** Verified: scoring the
    window reproduces Stage 5's `xyz_rms_mm` to 0.001 mm on `mixed` (`off` 9.629 against
    9.630, `six_dof` 10.230 against 10.229).

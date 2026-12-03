@@ -24,13 +24,38 @@ its publish_rate asks for). They are resampled onto one grid, by default
 200 Hz, over the interval all four cover.
 
 The hold is causal and zero-order: the value at grid time t is the last
-sample whose own stamp is <= t. Nothing is interpolated, because a learner
-fed interpolated state is fed information from the future, and nothing is
+sample readable by t. Nothing is interpolated, because a learner fed
+interpolated state is fed information from the future, and nothing is
 averaged, because these are the values a controller running at t could
 actually have read. What that costs is recorded rather than hidden: every
 stream carries an `age_*` channel giving the seconds between the grid point
 and the sample held there, so a consumer can see how stale each input was and
 drop grid points where it matters.
+
+READABLE BY t IS NOT STAMPED BEFORE t
+
+For three of the four streams those are the same thing. For the fitted base
+state they are not, and the difference is 35 ms.
+
+base_motion_state.py fits a quadratic over a window of pose samples and
+publishes the *centre* one, carrying that centre sample's own Gazebo stamp.
+That is the right stamp - the fit is symmetric about it, so its group delay
+there is zero at every frequency, which is why the node is built that way -
+but the message cannot exist until the newest sample in the window has
+arrived, (window-1)/2 samples after the centre. At the shipped window of 15
+and a 200 Hz pose stream that is 7 samples: 35 ms.
+
+So holding the base state on its stamp hands the consumer base state from
+35 ms in its future. On this grid that is seven rows of it, and it is exactly
+the quantity a learner would exploit and a controller could not. The hold
+therefore takes the last base sample whose stamp is <= t - lag, with the lag
+measured from the stream's own median step so it follows the real rate. Two
+channels report what is left, because the two questions have different
+answers: `age_base` is how old the state is (t minus its stamp, the fit lag
+included, so it does not go below the lag), and `age_base_available` is how
+long it had been readable (`age_base` minus the lag, bounded by the grid step
+like the other streams). `--base-fit-lag 0` restores the old behaviour for
+comparison; `index.csv` records the lag each run was exported with.
 
 The grid spans the whole run, ramps included, and a `scored` flag marks the
 window Stage 5 scored. Whether to train on the ramps is the consumer's
@@ -109,7 +134,11 @@ G = 'joint space, gantry_joints order'
 SCHEMA = {
     't':                  ('s', 'run clock (/clock, simulated)', 'grid time from the run start, uniform at grid_rate_hz'),
     'scored':             ('bool', '-', '1 inside the window Stage 5 scored, 0 in the ramps. index.csv column scored_from says whether this is the recorded window or a whole-run fallback'),
-    'age_base':           ('s', '-', 'staleness of the base sample held at t'),
+    'age_base':           ('s', '-', 'age of the base state held at t: t minus '
+                                     'that sample\'s own stamp. Includes the fit '
+                                     'lag, so it does not go below it'),
+    'age_base_available': ('s', '-', 'how long that base sample had been readable '
+                                     'at t: age_base minus the fit lag'),
     'age_ee':             ('s', '-', 'staleness of the pose sample held at t'),
     'age_controller':     ('s', '-', 'staleness of the diagnostics sample held at t'),
     'age_joints':         ('s', '-', 'staleness of the /joint_states sample held at t'),
@@ -127,7 +156,10 @@ SCHEMA = {
     'ee_linear':          ('m/s', W, 'ground-truth tip linear velocity'),
     'ee_angular':         ('rad/s', W, 'ground-truth tip angular velocity'),
     'ee_position_error':  ('m', W, 'ee_position minus the target latched for that run'),
-    'ee_rotation_error':  ('rad', W, 'axis*angle of ee_quat relative to the latched target'),
+    'ee_rotation_error':  ('rad', W, 'axis*angle of ee_quat relative to the '
+                                    'attitude this run latched and was scored '
+                                    'against: held.target_quaternion from its '
+                                    'conditions.yaml. See notes.target'),
 
     'arm_position':       ('rad', J, 'measured, /joint_states'),
     'arm_velocity':       ('rad/s', J, 'AS REPORTED and known wrong - see notes.unreliable'),
@@ -211,9 +243,26 @@ NOTES = {
         'identically in all three modes.'),
     'target': (
         'Each mode run latches and is scored against its own handover pose, so '
-        'ee_position_error is relative to that run\'s target, not to a target '
-        'shared across modes. Pinning one mode\'s pose onto the others was '
-        'measured to inject up to 4.45 mm of standing error.'),
+        'ee_position_error and ee_rotation_error are relative to that run\'s '
+        'target, not to a target shared across modes. Pinning one mode\'s pose '
+        'onto the others was measured to inject up to 4.45 mm of standing '
+        'error. Both components come from the same place the harness scored '
+        'against - the position from stage5-checks.csv, the attitude from '
+        'held.target_quaternion in conditions.yaml - so the exported error is '
+        'the scored error and not a second opinion about it. index.csv carries '
+        'the orientation RMS recomputed from this channel beside the harness\'s '
+        'own, and checks.json the worst disagreement between them; on the '
+        'sweeps checked that is resampling noise, not a difference of '
+        'definition.'),
+    'base_fit_lag': (
+        'The fitted base state is held on when it became readable, not on the '
+        'stamp it carries: the fit publishes its window\'s centre sample, '
+        '(window-1)/2 samples before its newest, so the stamp is 35 ms in the '
+        'past at the shipped window of 15 and 200 Hz. age_base is measured '
+        'from the stamp and so starts at the lag; age_base_available is '
+        'measured from readability and is bounded by the grid step. The other '
+        'three streams are direct measurements with no fit behind them and '
+        'carry no lag.'),
 }
 
 MODES = ('off', 'legacy', 'six_dof')
@@ -235,6 +284,14 @@ LATCH_RATE_MRAD_S = 15.0      # cross-mode spread of the pre-case base rate
 
 # Filled from --multisine; see find_multisine().
 MULTISINE = {'path': ''}
+
+
+def _delta(mine, theirs):
+    """mine - theirs, or '' when either is missing. Both are strings or floats."""
+    try:
+        return round(float(mine) - float(theirs), 4)
+    except (TypeError, ValueError):
+        return ''
 
 
 def _number(row, field, default=float('nan')):
@@ -294,20 +351,76 @@ def column(rows, field, width=None):
     return table
 
 
-def hold(grid, stamps, values):
+def hold(grid, stamps, values, lag=0.0):
     """Causal zero-order hold, plus the age of the sample held.
 
-    Returns (resampled, age). Grid points before the first sample get NaN and
-    a NaN age rather than the first value, so an unfilled start cannot be
-    mistaken for data.
+    `lag` is how long after its own stamp a sample becomes readable, so the
+    value at grid time t is the last one stamped at or before t - lag. It is
+    zero for a directly measured stream and the fit delay for the base state;
+    see base_fit_lag().
+
+    Returns (resampled, age), where age is t minus the held sample's own
+    stamp and therefore never less than `lag`. Grid points before the first
+    readable sample get NaN and a NaN age rather than the first value, so an
+    unfilled start cannot be mistaken for data.
     """
-    index = np.searchsorted(stamps, grid, side='right') - 1
+    index = np.searchsorted(stamps, grid - lag, side='right') - 1
     good = index >= 0
     age = np.full(len(grid), np.nan)
     age[good] = grid[good] - stamps[index[good]]
     out = np.full((len(grid),) + values.shape[1:], np.nan)
     out[good] = values[index[good]]
     return out, age
+
+
+def base_fit_lag(stamps, arguments):
+    """How long after its own stamp a fitted base sample becomes readable.
+
+    base_motion_state.py publishes the centre of its fit window stamped with
+    that centre sample's own stamp, so the message is (window-1)/2 input
+    samples younger than the stamp says. Taken from the stream's own median
+    step rather than an assumed 200 Hz, so a sweep recorded at another rate
+    gets the right lag; --base-fit-lag overrides it outright, and 0 restores
+    stamp alignment.
+    """
+    if arguments.base_fit_lag is not None:
+        return max(0.0, float(arguments.base_fit_lag))
+    if len(stamps) < 2:
+        return 0.0
+    step = float(np.median(np.diff(stamps)))
+    if not np.isfinite(step) or step <= 0.0:
+        return 0.0
+    return (arguments.base_fit_window//2)*step
+
+
+def load_target(run_dir):
+    """The attitude this run latched and was scored against, or None.
+
+    verify_stage5_batch.py writes the handover pose to conditions.yaml and
+    scores orientation_rms_mrad against held.target_quaternion. Reading that
+    same quaternion here makes the exported orientation error the scored
+    orientation error, rather than one measured from whichever pose happened
+    to align first - which is the handover attitude only up to however far
+    the arm had already moved by the first grid point the four streams share.
+    """
+    path = run_dir/'conditions.yaml'
+    if not path.exists():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except (yaml.YAMLError, OSError):
+        return None
+    # `held` is what the run was scored against; it equals `measured` unless
+    # the run was pinned. `reference` is another run's and is never used here.
+    for key in ('held', 'measured'):
+        value = (data.get(key) or {}).get('target_quaternion')
+        if not value or len(value) != 4:
+            continue
+        quaternion = np.asarray(value, dtype=float)
+        norm = float(np.linalg.norm(quaternion))
+        if np.isfinite(norm) and norm > 1e-9:
+            return quaternion/norm
+    return None
 
 
 def rotation_error(quats, target):
@@ -455,14 +568,14 @@ def export_run(block, mode, case_name, case, checks, arguments):
              for kind in ('ee', 'base', 'controller', 'joints')}
     missing = sorted(k for k, p in paths.items() if not p.exists())
     if missing:
-        return None, 'missing traces: ' + ','.join(missing), ''
+        return None, 'missing traces: ' + ','.join(missing), {}
 
     ee = read_trace(paths['ee'])
     base = read_trace(paths['base'])
     diag = read_trace(paths['controller'])
     joints = read_trace(paths['joints'])
     if min(len(ee), len(base), len(diag), len(joints)) < 10:
-        return None, 'a trace is too short to align', ''
+        return None, 'a trace is too short to align', {}
 
     ee_t = column(ee, 'stamp')
     base_t = column(base, 'stamp')
@@ -474,10 +587,10 @@ def export_run(block, mode, case_name, case, checks, arguments):
     start = max(ee_t[0], base_t[0], diag_t[0], joint_t[0])
     end = min(ee_t[-1], base_t[-1], diag_t[-1], joint_t[-1])
     if not end > start:
-        return None, 'the four traces do not overlap', ''
+        return None, 'the four traces do not overlap', {}
     grid = np.arange(start, end, 1.0/arguments.rate)
     if len(grid) < 10:
-        return None, 'overlap too short at this rate', ''
+        return None, 'overlap too short at this rate', {}
 
     row = checks.get(case_name, {})
 
@@ -489,6 +602,10 @@ def export_run(block, mode, case_name, case, checks, arguments):
 
     arrays = {'t': grid - grid[0]}
 
+    # The one stream that is fitted rather than measured, and so the one
+    # whose stamp is older than the moment it could be read. See the module
+    # docstring, READABLE BY t IS NOT STAMPED BEFORE t.
+    lag = base_fit_lag(base_t, arguments)
     age_base = None
     for field, width, key in (('position', 3, 'base_position'),
                               ('quaternion', 4, 'base_quat'),
@@ -496,9 +613,10 @@ def export_run(block, mode, case_name, case, checks, arguments):
                               ('omega', 3, 'base_omega'),
                               ('acceleration', 3, 'base_accel'),
                               ('alpha', 3, 'base_alpha')):
-        arrays[key], age_base = hold(grid, base_t, column(base, field, width))
-    arrays['base_valid'], _ = hold(grid, base_t, column(base, 'valid'))
+        arrays[key], age_base = hold(grid, base_t, column(base, field, width), lag)
+    arrays['base_valid'], _ = hold(grid, base_t, column(base, 'valid'), lag)
     arrays['age_base'] = age_base
+    arrays['age_base_available'] = age_base - lag
 
     age_ee = None
     for field, width, key in (('position', 3, 'ee_position'),
@@ -510,11 +628,17 @@ def export_run(block, mode, case_name, case, checks, arguments):
 
     target = np.array([number('target_px_m'), number('target_py_m'), number('target_pz_m')])
     arrays['ee_position_error'] = arrays['ee_position'] - target
-    # Stage 5 records the target position as components but not the target
-    # quaternion, so the orientation reference is the first aligned pose of
-    # that same run - which is the handover attitude it was latched at.
-    finite = np.isfinite(arrays['ee_quat'][:, 0])
-    reference = arrays['ee_quat'][finite][0] if finite.any() else np.array([0., 0., 0., 1.])
+    # The attitude the harness latched and scored this run against. Falling
+    # back to the first aligned pose approximates it - that pose is the
+    # handover attitude plus whatever the arm had already done by then - so
+    # which one was used is recorded rather than left to be inferred.
+    reference = load_target(run_dir)
+    rotation_reference = 'latched target'
+    if reference is None:
+        finite = np.isfinite(arrays['ee_quat'][:, 0])
+        reference = (arrays['ee_quat'][finite][0] if finite.any()
+                     else np.array([0., 0., 0., 1.]))
+        rotation_reference = 'first aligned pose: no target in conditions.yaml'
     arrays['ee_rotation_error'] = rotation_error(arrays['ee_quat'], reference)
 
     age_diag = None
@@ -562,7 +686,20 @@ def export_run(block, mode, case_name, case, checks, arguments):
                                         row.get('stimulus_t0'), arguments.rate)):
             arrays[key] = table
 
-    return arrays, None, scored_from
+    # The orientation RMS the harness scored, recomputed from the channel
+    # this export writes. Agreement is a check on the alignment and on the
+    # reference above, not a given: the harness scored 50 Hz pose samples in
+    # its own window and this is the resampled grid in the `scored` one.
+    scored = arrays['scored'] > 0
+    angle = np.linalg.norm(arrays['ee_rotation_error'], axis=1)
+    picked = angle[scored & np.isfinite(angle)]
+    meta = dict(
+        scored_from=scored_from,
+        rotation_reference=rotation_reference,
+        base_fit_lag_s=round(lag, 6),
+        orientation_rms_mrad=(round(float(np.sqrt(np.mean(picked**2)))*1000, 4)
+                              if picked.size else ''))
+    return arrays, None, meta
 
 
 def cleanliness(entries):
@@ -771,6 +908,14 @@ def main():
                              'repeatable. '
                              'Replaces the default rather than adding to it. '
                              'Default: seed:29185063, the reserved seed')
+    parser.add_argument('--base-fit-window', type=int, default=15, metavar='N',
+                        help='the pose-fit window base_motion_state.py ran with '
+                             '(default 15, its own default). The fitted state is '
+                             'readable (N-1)/2 samples after the stamp it '
+                             'carries, and is held on that later time')
+    parser.add_argument('--base-fit-lag', type=float, default=None, metavar='S',
+                        help='override that delay in seconds; 0 aligns the base '
+                             'state on its stamp, as exports before this flag did')
     parser.add_argument('--with-command', action='store_true',
                         help='also regenerate the commanded waveform onto the grid')
     parser.add_argument('--multisine', default='', metavar='PATH',
@@ -782,6 +927,9 @@ def main():
                         help='put unclean runs in the split too (they are exported '
                              'either way, under unclean/)')
     arguments = parser.parse_args()
+    if arguments.base_fit_window < 5 or arguments.base_fit_window % 2 == 0:
+        raise SystemExit('--base-fit-window must be odd and at least 5, as '
+                         'base_motion_state.py requires of its own window')
     MULTISINE['path'] = arguments.multisine
     arguments.manifest_for = lambda block: (
         arguments.root/'manifest'/('seed-' + block.name.split('-', 1)[1]))
@@ -803,7 +951,7 @@ def main():
         for mode in MODES:
             checks = load_checks(block/mode)
             for case_name in checks:
-                arrays, problem, scored_from = export_run(
+                arrays, problem, meta = export_run(
                     block, mode, case_name, by_name.get(case_name, {}),
                     checks, arguments)
                 if arrays is None:
@@ -821,7 +969,18 @@ def main():
                     rows=len(arrays['t']),
                     duration_s=round(float(arrays['t'][-1]), 4),
                     scored_rows=int(arrays['scored'].sum()),
-                    scored_from=scored_from,
+                    scored_from=meta['scored_from'],
+                    # What the base state was aligned on, and what the
+                    # orientation error was measured from. Both are choices
+                    # this export makes; neither should have to be guessed
+                    # at from the file.
+                    base_fit_lag_s=meta['base_fit_lag_s'],
+                    rotation_reference=meta['rotation_reference'],
+                    orientation_rms_mrad=meta['orientation_rms_mrad'],
+                    harness_orientation_rms_mrad=row.get('orientation_rms_mrad', ''),
+                    orientation_delta_mrad=_delta(
+                        meta['orientation_rms_mrad'],
+                        row.get('orientation_rms_mrad', '')),
                     family=row.get('family', ''),
                     band=row.get('band', ''), kind=row.get('kind', ''),
                     holdout=row.get('holdout', ''),
@@ -838,6 +997,12 @@ def main():
                     rehome_settled_mrad_s=row.get('rehome_settled_mrad_s', ''),
                     unrest_decay=row.get('unrest_decay', ''),
                     worst_age_s=round(float(np.nanmax(ages)), 5),
+                    # age_base now starts at the fit lag, so the bound that
+                    # says the hold kept up with the grid is this one.
+                    worst_wait_s=round(float(max(
+                        np.nanmax(arrays['age_base_available']),
+                        *[np.nanmax(arrays[k]) for k in
+                          ('age_ee', 'age_controller', 'age_joints')])), 5),
                     empty_channels=' '.join(sorted(
                         k for k, v in arrays.items()
                         if np.isnan(np.asarray(v, dtype=float)).all())),
@@ -919,6 +1084,16 @@ def main():
                                     has=r['modes'], dropped=r['dropped_unclean'])
                                for r in incomplete],
         worst_sample_age_s=max((e['worst_age_s'] for e in index), default=None),
+        # The bound that says the hold kept up: age_base_available for the
+        # fitted stream, the plain age for the three measured ones.
+        worst_wait_s=max((e['worst_wait_s'] for e in index), default=None),
+        base_fit_lag_s=sorted({e['base_fit_lag_s'] for e in index}),
+        rotation_reference=sorted({e['rotation_reference'] for e in index}),
+        # The exported orientation error against the one the harness scored,
+        # per run, worst case. A definition mismatch would show here.
+        worst_orientation_delta_mrad=max(
+            (e['orientation_delta_mrad'] for e in index
+             if isinstance(e['orientation_delta_mrad'], float)), default=None),
         grid_rate_hz=arguments.rate,
         split_rules=rules or ['DEFAULT: seed:29185063 (the reserved seed)'],
         leakage='none' if not overlap else 'CONDITIONS ON BOTH SIDES')
@@ -933,8 +1108,12 @@ def main():
         arm_joints=list(ARM_JOINTS), gantry_joints=list(GANTRY_JOINTS),
         notes=NOTES, grid_rate_hz=arguments.rate, modes=list(MODES),
         alignment=('causal zero-order hold: the value at t is the last sample '
-                   'stamped at or before t, never interpolated. age_* gives the '
-                   'staleness of the sample held at each grid point.'),
+                   'readable by t, never interpolated. age_* gives the staleness '
+                   'of the sample held at each grid point. The fitted base '
+                   'state is readable (window-1)/2 pose samples after the stamp '
+                   'it carries, %.4f s on this export, so it is held on that '
+                   'later time; see notes.base_fit_lag.'
+                   % (max([e['base_fit_lag_s'] for e in index] or [0.0]))),
         split=('by whole condition (seed, case); all three modes of a condition '
                'stay on the same side')), sort_keys=True, default_flow_style=False))
 

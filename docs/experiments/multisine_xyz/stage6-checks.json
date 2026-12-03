@@ -1,4 +1,7 @@
 {
+  "base_fit_lag_s": [
+    0.035
+  ],
   "conditions": 57,
   "conditions_on_both_sides": 0,
   "failed_exports": 0,
@@ -13,6 +16,9 @@
     }
   ],
   "leakage": "none",
+  "rotation_reference": [
+    "latched target"
+  ],
   "runs_exported": 171,
   "split_rules": [
     "DEFAULT: seed:29185063 (the reserved seed)"
@@ -24,5 +30,7 @@
   "train_rows": 199634,
   "train_scored_rows": 129600,
   "unclean_runs_excluded": 3,
-  "worst_sample_age_s": 0.046
+  "worst_orientation_delta_mrad": 0.0671,
+  "worst_sample_age_s": 0.081,
+  "worst_wait_s": 0.046
 }

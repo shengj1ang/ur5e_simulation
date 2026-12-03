@@ -1,6 +1,7 @@
-alignment: 'causal zero-order hold: the value at t is the last sample stamped at or
-  before t, never interpolated. age_* gives the staleness of the sample held at each
-  grid point.'
+alignment: 'causal zero-order hold: the value at t is the last sample readable by
+  t, never interpolated. age_* gives the staleness of the sample held at each grid
+  point. The fitted base state is readable (window-1)/2 pose samples after the stamp
+  it carries, 0.0350 s on this export, so it is held on that later time; see notes.base_fit_lag.'
 arm_joints:
 - shoulder_pan_joint
 - shoulder_lift_joint
@@ -11,7 +12,13 @@ arm_joints:
 channels:
   age_base:
     frame: '-'
-    note: staleness of the base sample held at t
+    note: 'age of the base state held at t: t minus that sample''s own stamp. Includes
+      the fit lag, so it does not go below it'
+    unit: s
+  age_base_available:
+    frame: '-'
+    note: 'how long that base sample had been readable at t: age_base minus the fit
+      lag'
     unit: s
   age_controller:
     frame: '-'
@@ -128,7 +135,8 @@ channels:
     unit: '-'
   ee_rotation_error:
     frame: world (Gazebo inertial frame)
-    note: axis*angle of ee_quat relative to the latched target
+    note: 'axis*angle of ee_quat relative to the attitude this run latched and was
+      scored against: held.target_quaternion from its conditions.yaml. See notes.target'
     unit: rad
   ff_bounded:
     frame: joint space, arm_joints order
@@ -204,6 +212,13 @@ modes:
 - legacy
 - six_dof
 notes:
+  base_fit_lag: 'The fitted base state is held on when it became readable, not on
+    the stamp it carries: the fit publishes its window''s centre sample, (window-1)/2
+    samples before its newest, so the stamp is 35 ms in the past at the shipped window
+    of 15 and 200 Hz. age_base is measured from the stamp and so starts at the lag;
+    age_base_available is measured from readability and is bounded by the grid step.
+    The other three streams are direct measurements with no fit behind them and carry
+    no lag.'
   latch: 'flag_rotation_excited is a bare deadband on the measured base rate (|omega|
     > 0.025 rad/s) with no hysteresis and no requirement that a rotation was ever
     commanded, so it can be satisfied by the base motion the law itself causes. In
@@ -235,9 +250,14 @@ notes:
     start every case within 20 um of the run's nominal pose; the sag still runs during
     a case, about 0.9 mm over 9 s, identically in all three modes.
   target: Each mode run latches and is scored against its own handover pose, so ee_position_error
-    is relative to that run's target, not to a target shared across modes. Pinning
-    one mode's pose onto the others was measured to inject up to 4.45 mm of standing
-    error.
+    and ee_rotation_error are relative to that run's target, not to a target shared
+    across modes. Pinning one mode's pose onto the others was measured to inject up
+    to 4.45 mm of standing error. Both components come from the same place the harness
+    scored against - the position from stage5-checks.csv, the attitude from held.target_quaternion
+    in conditions.yaml - so the exported error is the scored error and not a second
+    opinion about it. index.csv carries the orientation RMS recomputed from this channel
+    beside the harness's own, and checks.json the worst disagreement between them;
+    on the sweeps checked that is resampling noise, not a difference of definition.
   unreliable: 'The velocity field of /joint_states disagrees with the position beside
     it by two orders of magnitude: shoulder_pan reported 7.38 rad/s RMS while its
     own position moved 14.6 mrad peak-to-peak over the same window, which differences

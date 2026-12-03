@@ -739,6 +739,15 @@ The Stage 6 export is at `experiment_results/stage6_ramp/` (136 MB): 168 clean r
 are at `experiment_results/stage6_ramp_holdouts/`. Sweep 2's export is kept at
 `experiment_results/stage6/`.
 
+That export was rebuilt after two alignment fixes, neither of which touches anything in this
+report: the fitted base state is now held on when it became readable rather than on the stamp
+it carries, 35 ms earlier, and the exported orientation error is now measured against the
+quaternion each run latched and was scored against rather than against its first aligned
+pose. The second one is worth being explicit about, because it sounds like it should move the
+orientation numbers above and does not - Stage 5's scoring always used the latched
+quaternion; it was only the export's own channel that was derived. Same 171 runs, same
+quarantine, same split. See [`stage6_export.md`](stage6_export.md).
+
 In the repo, under `docs/experiments/multisine_xyz/`:
 
 | File | Contents |
@@ -753,7 +762,7 @@ In the repo, under `docs/experiments/multisine_xyz/`:
 | `stage6-split.csv` | the train/test manifest for the default split, one row per condition |
 | `stage6-split-{band,any,family,pulse,combined}.csv` | the same for the other five hold-outs that were run |
 | `stage6-checks.json` | the export's integrity results, including the leakage test |
-| `stage6-sample-60241-pulse_trans-{off,legacy,six_dof}.csv` | 200 scored rows x 163 columns, one file per mode |
+| `stage6-sample-60241-pulse_trans-{off,legacy,six_dof}.csv` | 200 scored rows x 164 columns, one file per mode |
 
 The raw traces and the 136 MB of `.npz` stay on the VM and are not copied into the repo.
 
