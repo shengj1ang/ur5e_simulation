@@ -48,18 +48,15 @@ axes. The command topics `/gantry/target_angular_velocity` and
 `/gantry/target_angular_acceleration` therefore carry physical world-frame
 vectors for the commanded waveform around the neutral joint angles.
 
-`/gantry/base_motion_state` carries Gazebo pose and twist, plus timestamped
-acceleration derived from successive twists. Its frame is `world` and its
+`/gantry/base_motion_state` carries fitted pose, twist and acceleration
+from Gazebo. Its frame is `world` and its
 reference point is the `base_link` origin. The six-axis model preserves
 `associate_joint` in Gazebo so the arm base remains distinct from the
 gimbal pivot. This matters for the linear velocity and acceleration under
-tilt. `acceleration_valid` is false at startup and after a reset or a sample
-gap over 50 ms. This flag describes time continuity only and says nothing
-about accuracy. The twist and acceleration are fitted from the pose rather
-than taken from Gazebo's reported twist - see "Base acceleration estimate"
-for why and for what the fit costs. The Cartesian controller still uses its
-legacy translational feedforward input; the six-axis one is derived but not
-implemented, in six_dof_feedforward.md.
+tilt. The fit pauses output until it has a full window after startup, a
+clock reset or a gap over 50 ms. The raw Gazebo pose and twist remain
+available on `/base_pose_ground_truth`. See the
+[Stage 4 guide](six_dof_feedforward.md) for the compensation inputs and tests.
 
 ## Verification
 

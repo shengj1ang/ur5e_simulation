@@ -332,6 +332,8 @@ roslaunch sim_bringup gantry_disturbance.launch axis:=y amplitude:=0.02 frequenc
 
 随机相位多正弦实验支持 XYZ 联动以及可选的六自由度基座。配置、坐标系和验证命令见
 [六自由度扰动指南](docs/experiments/multisine_xyz/six_dof.md)。
+基座动力学前馈的三种模式、公式和配对验证见
+[六自由度前馈指南](docs/experiments/multisine_xyz/six_dof_feedforward.md)。
 
 它会给龙门四个轴加载一个速度控制器——本仓库里没有别的东西驱动它们——然后让其中一个轴做
 带升降沿的正弦运动。要看的量是末端在**世界系**下的位置，即 `/ee_pose_ground_truth`：
