@@ -1,0 +1,10 @@
+seed,mode,directory,cases,target_source,arm_pin_offset_mm,arm_pin_offset_mrad,initial_joint_delta_rad,min_active_pct,min_attitude_fresh_pct,min_rotation_active_pct,min_window_s,max_window_s,max_base_drift_mm,last_case_base_drift_mm,gated_cases
+29185063,legacy,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-29185063/legacy,19,measured,0,0,0,0,0,0,3.0,6.0,2.115467645731436,0.962089507867307,
+29185063,off,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-29185063/off,19,measured,0,0,0,0,0,0,3.0,6.0,3.041874381017989,0.5556514778152527,
+29185063,six_dof,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-29185063/six_dof,19,measured,0,0,0,100.0,100.0,25.866666666666667,3.0,6.0,1.6865943612382468,0.576699482901252,
+60241,legacy,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-60241/legacy,19,measured,0,0,0,0,0,0,3.0,6.0,2.2358981263410467,1.0758032493204517,
+60241,off,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-60241/off,19,measured,0,0,0,0,0,0,3.0,6.0,1.6734661448703532,0.7295267884178759,
+60241,six_dof,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-60241/six_dof,19,measured,0,0,0,100.0,100.0,25.066666666666666,3.0,6.0,1.264480390904162,0.541832491096212,
+7310411,legacy,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-7310411/legacy,19,measured,0,0,0,0,0,0,3.0,6.0,2.397796912558902,0.8742339811402271,
+7310411,off,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-7310411/off,19,measured,0,0,0,0,0,0,3.0,6.0,4.081518174506955,0.6407726169417324,
+7310411,six_dof,/home/administrator/ur5e_sim_ws/experiment_results/stage5_ramp/block-7310411/six_dof,19,measured,0,0,0,100.0,99.8661311914324,26.13333333333333,3.0,6.0,2.191597880048534,0.5394890584356982,

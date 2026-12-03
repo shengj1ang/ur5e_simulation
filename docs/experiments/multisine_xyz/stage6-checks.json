@@ -1,0 +1,28 @@
+{
+  "conditions": 57,
+  "conditions_on_both_sides": 0,
+  "failed_exports": 0,
+  "grid_rate_hz": 200.0,
+  "harness_flagged_runs": 1,
+  "harness_flags_overridden": 0,
+  "incomplete_conditions": [
+    {
+      "condition": "29185063/trans_xyz_phase",
+      "dropped": "legacy off six_dof",
+      "has": ""
+    }
+  ],
+  "leakage": "none",
+  "runs_exported": 171,
+  "split_rules": [
+    "DEFAULT: seed:29185063 (the reserved seed)"
+  ],
+  "test_conditions": 19,
+  "test_rows": 94468,
+  "test_scored_rows": 61200,
+  "train_conditions": 38,
+  "train_rows": 199634,
+  "train_scored_rows": 129600,
+  "unclean_runs_excluded": 3,
+  "worst_sample_age_s": 0.046
+}

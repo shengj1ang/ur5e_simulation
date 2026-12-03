@@ -1,0 +1,247 @@
+alignment: 'causal zero-order hold: the value at t is the last sample stamped at or
+  before t, never interpolated. age_* gives the staleness of the sample held at each
+  grid point.'
+arm_joints:
+- shoulder_pan_joint
+- shoulder_lift_joint
+- elbow_joint
+- wrist_1_joint
+- wrist_2_joint
+- wrist_3_joint
+channels:
+  age_base:
+    frame: '-'
+    note: staleness of the base sample held at t
+    unit: s
+  age_controller:
+    frame: '-'
+    note: staleness of the diagnostics sample held at t
+    unit: s
+  age_ee:
+    frame: '-'
+    note: staleness of the pose sample held at t
+    unit: s
+  age_joints:
+    frame: '-'
+    note: staleness of the /joint_states sample held at t
+    unit: s
+  arm_effort:
+    frame: joint space, arm_joints order
+    note: measured
+    unit: N*m
+  arm_position:
+    frame: joint space, arm_joints order
+    note: measured, /joint_states
+    unit: rad
+  arm_velocity:
+    frame: joint space, arm_joints order
+    note: AS REPORTED and known wrong - see notes.unreliable
+    unit: rad/s
+  arm_velocity_diff:
+    frame: joint space, arm_joints order
+    note: differenced from arm_position; train on this one
+    unit: rad/s
+  base_accel:
+    frame: base_link (arm root, rotates with the gantry attitude)
+    note: fitted linear acceleration, base-resolved
+    unit: m/s^2
+  base_alpha:
+    frame: world (Gazebo inertial frame)
+    note: fitted angular acceleration
+    unit: rad/s^2
+  base_omega:
+    frame: world (Gazebo inertial frame)
+    note: fitted angular velocity
+    unit: rad/s
+  base_position:
+    frame: world (Gazebo inertial frame)
+    note: fitted gantry position, from the symmetric pose fit
+    unit: m
+  base_quat:
+    frame: world (Gazebo inertial frame) -> base_link (arm root, rotates with the
+      gantry attitude)
+    note: xyzw, fitted base attitude
+    unit: '-'
+  base_valid:
+    frame: '-'
+    note: the fit reported acceleration_valid
+    unit: bool
+  base_velocity:
+    frame: world (Gazebo inertial frame)
+    note: fitted
+    unit: m/s
+  cmd_base_accel:
+    frame: world (Gazebo inertial frame)
+    note: commanded gantry acceleration, x/y/z
+    unit: m/s^2
+  cmd_base_displacement:
+    frame: world (Gazebo inertial frame)
+    note: commanded gantry displacement, x/y/z
+    unit: m
+  cmd_base_velocity:
+    frame: world (Gazebo inertial frame)
+    note: commanded gantry velocity, x/y/z
+    unit: m/s
+  cmd_feedback:
+    frame: joint space, arm_joints order
+    note: the feedback part of the command
+    unit: rad
+  cmd_final:
+    frame: joint space, arm_joints order
+    note: the command actually sent - the control output
+    unit: rad
+  cmd_nominal:
+    frame: joint space, arm_joints order
+    note: the controller position command before feedforward
+    unit: rad
+  cmd_rot_accel:
+    frame: world (Gazebo inertial frame)
+    note: commanded attitude acceleration, roll/pitch/yaw
+    unit: rad/s^2
+  cmd_rot_angle:
+    frame: world (Gazebo inertial frame)
+    note: commanded attitude, intrinsic roll/pitch/yaw
+    unit: rad
+  cmd_rot_rate:
+    frame: world (Gazebo inertial frame)
+    note: commanded attitude rate, roll/pitch/yaw
+    unit: rad/s
+  ee_angular:
+    frame: world (Gazebo inertial frame)
+    note: ground-truth tip angular velocity
+    unit: rad/s
+  ee_linear:
+    frame: world (Gazebo inertial frame)
+    note: ground-truth tip linear velocity
+    unit: m/s
+  ee_position:
+    frame: world (Gazebo inertial frame)
+    note: ground-truth tool pose, /ee_pose_ground_truth
+    unit: m
+  ee_position_error:
+    frame: world (Gazebo inertial frame)
+    note: ee_position minus the target latched for that run
+    unit: m
+  ee_quat:
+    frame: world (Gazebo inertial frame)
+    note: xyzw
+    unit: '-'
+  ee_rotation_error:
+    frame: world (Gazebo inertial frame)
+    note: axis*angle of ee_quat relative to the latched target
+    unit: rad
+  ff_bounded:
+    frame: joint space, arm_joints order
+    note: 'the four terms summed and bounded: what was applied'
+    unit: N*m
+  ff_field:
+    frame: joint space, arm_joints order
+    note: weighted field term (six_dof only)
+    unit: N*m
+  ff_offset:
+    frame: joint space, arm_joints order
+    note: the joint offset the feedforward injected
+    unit: rad
+  ff_tilt:
+    frame: joint space, arm_joints order
+    note: weighted tilt term (six_dof only)
+    unit: N*m
+  ff_tool:
+    frame: joint space, arm_joints order
+    note: weighted tool term (six_dof only)
+    unit: N*m
+  ff_translation:
+    frame: joint space, arm_joints order
+    note: weighted translation term of the feedforward
+    unit: N*m
+  flag_active:
+    frame: '-'
+    note: feedforward active this cycle
+    unit: bool
+  flag_angular_target_fresh:
+    frame: '-'
+    note: a commanded angular target was fresh
+    unit: bool
+  flag_attitude_fresh:
+    frame: '-'
+    note: base attitude within max_base_rotation_age
+    unit: bool
+  flag_rotation_excited:
+    frame: '-'
+    note: the rate-deadband gate; see notes.latch
+    unit: bool
+  gantry_effort:
+    frame: joint space, gantry_joints order
+    note: measured
+    unit: N for x/y/z, N*m for r/pitch/roll
+  gantry_position:
+    frame: joint space, gantry_joints order
+    note: measured
+    unit: m for x/y/z, rad for r/pitch/roll
+  gantry_velocity:
+    frame: joint space, gantry_joints order
+    note: AS REPORTED - see notes.unreliable
+    unit: m/s or rad/s
+  scored:
+    frame: '-'
+    note: 1 inside the window Stage 5 scored, 0 in the ramps. index.csv column scored_from
+      says whether this is the recorded window or a whole-run fallback
+    unit: bool
+  t:
+    frame: run clock (/clock, simulated)
+    note: grid time from the run start, uniform at grid_rate_hz
+    unit: s
+gantry_joints:
+- x_joint
+- y_joint
+- z_joint
+- r_joint
+- pitch_joint
+- roll_joint
+grid_rate_hz: 200.0
+modes:
+- 'off'
+- legacy
+- six_dof
+notes:
+  latch: 'flag_rotation_excited is a bare deadband on the measured base rate (|omega|
+    > 0.025 rad/s) with no hysteresis and no requirement that a rotation was ever
+    commanded, so it can be satisfied by the base motion the law itself causes. In
+    the first Stage 5 sweep it latched true for 86.6 per cent of the zero case in
+    two of three seeds, with nothing commanded to rotate, sustaining a 2.81 Hz 3 mrad
+    limit cycle on the law''s own reaction torque. The sweep this export reads shows
+    0.0 per cent and exactly zero applied torque in that case, because the harness
+    now holds the base under a position loop until the case starts, which removes
+    the kick that a case with no stimulus would otherwise get. The law is unchanged
+    and the latch is not gone: on the high-excitation cases the stimulus supplies
+    the kick, and six_dof has been measured holding 40-46 mrad/s at decay 0.99-1.06
+    through 8 s of closed-loop position hold, which a ringdown would not survive.
+    The LATCH check below catches it where it drives a case that commands no rotation;
+    the START MISMATCH check catches it where it leaves one mode of a condition in
+    a state the others are not in.'
+  quarantine: 'Two checks keep runs out of the split. LATCH: gate activity or applied
+    torque in a case whose waveform drives nothing - no run in this export trips it.
+    START MISMATCH: the three modes of a condition beginning from base rates that
+    differ by more than 10 mrad/s, where a paired difference is no longer attributable
+    to the law - 7 conditions, 21 runs, 7 of the 12 conditions in the grid block ranked
+    highest by base acceleration. What left those modes in motion is not determinable
+    from this sweep, which recorded the level of the pre-case base rate but not its
+    trend; separating the six_dof latch from a ringdown needs the trend. The quarantine
+    does not depend on the answer. Quarantined runs are exported under unclean/ with
+    the reason in index.csv, because they are a real property of the law and belong
+    in a study of it, just not in a training set meant to describe ordinary operation.'
+  sag: The gantry z drive is velocity-commanded with no position loop behind it and
+    sinks at a constant 0.1038 mm/s under gravity. Sweeps run with the harness re-home
+    start every case within 20 um of the run's nominal pose; the sag still runs during
+    a case, about 0.9 mm over 9 s, identically in all three modes.
+  target: Each mode run latches and is scored against its own handover pose, so ee_position_error
+    is relative to that run's target, not to a target shared across modes. Pinning
+    one mode's pose onto the others was measured to inject up to 4.45 mm of standing
+    error.
+  unreliable: 'The velocity field of /joint_states disagrees with the position beside
+    it by two orders of magnitude: shoulder_pan reported 7.38 rad/s RMS while its
+    own position moved 14.6 mrad peak-to-peak over the same window, which differences
+    to 0.0504 rad/s. arm_velocity and gantry_velocity are exported as measured so
+    the fault stays visible; train on arm_velocity_diff.'
+split: by whole condition (seed, case); all three modes of a condition stay on the
+  same side
