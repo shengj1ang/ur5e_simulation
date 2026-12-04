@@ -88,6 +88,29 @@ sim_cartesian_velocity_controller_sim:
   max_base_rotation_age: 0.10          # s
   base_angular_velocity_deadband: 0.025       # rad/s, pose-derived motion
   base_angular_acceleration_deadband: 0.00001 # rad/s^2, commanded motion
+  # What opens the rotational and tilt increments: measured or commanded.
+  #
+  # measured is what the six-axis law first shipped with and the default, so
+  # every archived result stays reachable bit-identical. It opens the gate when
+  # the pose-derived angular rate passes the deadband above, which asks whether
+  # the base is rotating rather than whether a rotation was asked for. On this
+  # plant those are different questions and cannot be separated by magnitude:
+  # the gantry's rotational joints are compliant, so the arm's reaction to a
+  # purely translational push rotates the base. In the archived pulse_trans run,
+  # whose commanded rotation is identically zero, the measured rate reached
+  # 0.125 rad/s with the increment on and 0.193 rad/s with it off against a
+  # 0.025 deadband, while the commanded rate never exceeds 0.30 by design. The
+  # gate stood open for 66.5 % of that run and cost 23.7 % on the zero case's
+  # tip position RMS.
+  #
+  # commanded keys the gate on the commanded angular acceleration instead, and
+  # covers the tilt term with the same key. The measured rate and attitude still
+  # drive the dynamics; they no longer decide whether the dynamics run.
+  rotation_gate: measured
+  # How long the commanded gate stays open past the last commanded angular
+  # acceleration above its deadband, so a command's own zero crossings do not
+  # chatter it. Unused by the measured gate.
+  rotation_gate_hold: 0.25            # s
   # Closed-loop calibration for single-axis base translation while holding a
   # world target. One weight per base_link axis, X/Y/Z; a zero leaves that
   # direction to the feedback and the kinematic feedforward.

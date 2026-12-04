@@ -192,6 +192,19 @@ private:
    */
   enum class BaseFeedforwardMode { Off, Legacy, SixDof };
 
+  /** What opens the gate on the rotational and tilt increments.
+   *
+   * Measured is what this first shipped with: the gate opens on the
+   * pose-derived angular rate passing base_angular_velocity_deadband, or on
+   * a commanded angular acceleration passing its own deadband.
+   *
+   * Commanded keys the gate on the commanded angular acceleration alone.
+   * The measured rate still drives the dynamics; it no longer decides
+   * whether they run. See the gate in writeVelocityCommands() for the
+   * measurement that makes Measured unable to do this job.
+   */
+  enum class RotationGate { Measured, Commanded };
+
   bool loadInertiaWeights(ros::NodeHandle& n);
   InertiaCompensation inertiaCompensation(const KDL::Vector& acceleration) const;
   void baseAccelerationCallback(const geometry_msgs::Vector3StampedConstPtr& msg);
@@ -272,6 +285,11 @@ private:
   double max_base_rotation_age_ = 0.10;
   double base_angular_velocity_deadband_ = 0.025;
   double base_angular_acceleration_deadband_ = 1e-5;
+  // Measured keeps the original behaviour, so off and legacy runs and every
+  // archived six_dof result stay reachable bit-identical.
+  RotationGate rotation_gate_ = RotationGate::Measured;
+  double rotation_gate_hold_ = 0.25;          // s, Commanded only
+  ros::Time rotation_commanded_until_;        // latch, Commanded only
   std::unique_ptr<KDL::ChainFkSolverPos_recursive> link_pose_solver_;
   std::unique_ptr<KDL::ChainJntToJacSolver> link_jacobian_solver_;
   std::unique_ptr<KDL::ChainIdSolver_RNE> inverse_dynamics_;

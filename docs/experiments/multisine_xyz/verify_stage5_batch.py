@@ -181,6 +181,22 @@ def stage4():
     return module
 
 
+def grid_module():
+    """`cases_stage5`, for constants the manifest does not carry.
+
+    The pulse's length is one of them: the manifest records the scoring window
+    but not how much of it is stimulus, and the recovery metric needs to know
+    where the stimulus stopped. Importing beats repeating the number here,
+    which would silently stop matching if PULSE were retuned.
+    """
+    path = Path(__file__).resolve().parent/'cases_stage5.py'
+    spec = importlib.util.spec_from_file_location('cases_stage5', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+GRID = grid_module()
 HELPERS = stage4()
 srdf_pose = HELPERS.srdf_pose
 peak = HELPERS.peak
@@ -675,6 +691,34 @@ def main():
     parser.add_argument('--manifest', type=Path, required=True,
                         help='directory holding manifest.yaml and the case waveforms')
     parser.add_argument('--mode', choices=('off', 'legacy', 'six_dof'), default='six_dof')
+    # The controller mode is what the plugin reports; the variant is what the
+    # comparison is between. They differ once one controller mode is run at
+    # more than one gate or gain, which is the whole point of this block:
+    # six_dof, six_dof_gated and six_dof_tuned are all mode six_dof.
+    parser.add_argument('--variant', default=None,
+                        help='label for this run in the output; defaults to --mode')
+    # Asserted against the running controller, so a block that was launched
+    # with the wrong gate or weight fails at the first case instead of
+    # producing rows that are labelled one variant and measured as another.
+    parser.add_argument('--expect-gate', choices=('measured', 'commanded'),
+                        help='fail unless the controller reports this rotation_gate')
+    parser.add_argument('--expect-gain', type=float,
+                        help='fail unless the controller reports this inertia_rotation_gain')
+    parser.add_argument('--recover-tolerance', type=float, default=6.0,
+                        help='mm of tip position error the pulse must come back '
+                             'inside to count as recovered. It has to clear the '
+                             'quiet floor of EVERY variant in the comparison, or '
+                             'the comparison measures the floor instead of the '
+                             'recovery: on the archived grid the zero case peaks '
+                             'at 2.4 mm under legacy and 4.6 mm under six_dof, so '
+                             'any tolerance under 4.6 reads as "legacy recovers, '
+                             'six_dof never does" purely because six_dof holds '
+                             'less still at rest. 6.0 clears every variant and is '
+                             'well inside the 17 to 29 mm the pulse itself '
+                             'reaches. The raw traces are written out, so another '
+                             'tolerance can be recomputed without re-running.')
+    parser.add_argument('--recover-hold', type=float, default=0.5,
+                        help='s the tip must stay inside the tolerance for')
     parser.add_argument('--cases', nargs='+', help='a subset of the manifest, in manifest order')
     parser.add_argument('--shared', type=Path,
                         help='another run conditions, to record and optionally hold')
@@ -752,6 +796,15 @@ def main():
     assert rospy.get_param('/%s/inertia_feedforward' % ARM) is True
     mode = rospy.get_param('/%s/base_feedforward_mode' % ARM, 'legacy')
     assert mode == arguments.mode, 'the controller is in %r, expected %r' % (mode, arguments.mode)
+    variant = arguments.variant or arguments.mode
+    if arguments.expect_gate is not None:
+        gate = rospy.get_param('/%s/rotation_gate' % ARM, 'measured')
+        assert gate == arguments.expect_gate, (
+            'the controller gate is %r, expected %r' % (gate, arguments.expect_gate))
+    if arguments.expect_gain is not None:
+        gain = rospy.get_param('/%s/inertia_rotation_gain' % ARM, 1.0)
+        assert abs(float(gain) - arguments.expect_gain) < 1e-9, (
+            'the controller weight is %r, expected %r' % (gain, arguments.expect_gain))
 
     # The model spawns fully extended and singular, which gates the
     # feedforward off every cycle. Drive to the SRDF init pose first, as
@@ -929,7 +982,7 @@ def main():
     for name in selected:
         case = by_name[name]
         try:
-            rows.append(run_case(case, arguments, out, package, mode,
+            rows.append(run_case(case, arguments, out, package, mode, variant,
                                  (diagnostics, states, tool, joints, stimulus),
                                  target_p, target_q, np.asarray(pinned['base_position']),
                                  context, failures,
@@ -939,7 +992,10 @@ def main():
             rospy.logerr('case %s failed: %s', name, error)
         write_rows(out/'stage5-checks.csv', rows)
     (out/'run.json').write_text(json.dumps(dict(
-        mode=mode, manifest=str(arguments.manifest), seed=manifest['seed'],
+        mode=mode, variant=variant,
+        rotation_gate=rospy.get_param('/%s/rotation_gate' % ARM, 'measured'),
+        inertia_rotation_gain=rospy.get_param('/%s/inertia_rotation_gain' % ARM, 1.0),
+        manifest=str(arguments.manifest), seed=manifest['seed'],
         target_source=source, cases=selected, failures=failures,
         waveform_sha256={case['name']: case['config_sha256'] for case in manifest['cases']
                          if case['config_file']}), indent=2, sort_keys=True))
@@ -947,7 +1003,7 @@ def main():
         raise SystemExit('\n'.join(failures))
 
 
-def run_case(case, arguments, out, package, mode, groups,
+def run_case(case, arguments, out, package, mode, variant, groups,
              target_p, target_q, home_p, context, failures,
              gantry_home, gantry_publishers):
     """Drive one stimulus, score its window and write its raw traces."""
@@ -1101,9 +1157,49 @@ def run_case(case, arguments, out, package, mode, groups,
     command_rate = (np.diff(final, axis=0)[good].T/steps[good]).T if good.any() else np.zeros((1, 6))
     clips = np.asarray([row.torque_clip_count for row in diag], dtype=float)
 
+    # How long after the stimulus stops the tip takes to get back inside
+    # tolerance and stay there.
+    #
+    # Only a pulse can answer this. A steady case's scored window IS its hold -
+    # cases_stage5.STEADY scores 6 s of a 6 s hold - so its disturbance is
+    # still running when the window closes and there is no recovery inside it
+    # to measure. A pulse is 1 s of excursion followed by 2 s of recovery, all
+    # of it scored. For a steady case both columns are blank, which is not the
+    # same as zero.
+    #
+    # `recover_s` is measured from the end of the stimulus, and is blank when
+    # the tip never holds the tolerance for recover_hold within the window -
+    # including when it never enters it at all. `recover_residual_mm`, the
+    # error at the window's last sample, is always reported, so a blank
+    # recovery time still has a number beside it saying how far out it ended.
+    recover_s = ''
+    recover_residual_mm = ''
+    recover_entered_s = ''
+    if case['kind'] == 'pulse':
+        ee_stamps = np.asarray([stamp(msg) for msg in ee])
+        stimulus_end = begin + GRID.PULSE_TOTAL
+        magnitude = np.linalg.norm(p_error, axis=1)*1000
+        after = ee_stamps >= stimulus_end
+        if after.any():
+            times, values = ee_stamps[after], magnitude[after]
+            recover_residual_mm = float(values[-1])
+            inside = values < arguments.recover_tolerance
+            if inside.any():
+                recover_entered_s = float(times[inside][0] - stimulus_end)
+            for i in range(len(times)):
+                if not inside[i]:
+                    continue
+                if times[-1] < times[i] + arguments.recover_hold:
+                    break        # not enough window left to prove it holds
+                window = (times >= times[i]) & (times <= times[i] + arguments.recover_hold)
+                if np.all(inside[window]):
+                    recover_s = float(times[i] - stimulus_end)
+                    break
+
     reasons = Counter(msg.status for msg in diag)
     row = dict(
-        case=name, mode=mode, family=case['family'], band=case['band'], kind=case['kind'],
+        case=name, mode=mode, variant=variant,
+        family=case['family'], band=case['band'], kind=case['kind'],
         holdout=case['holdout'], seed=case['seed'], waveform_seed=case['waveform_seed'],
         translation_axes=case['translation_axes'], rotation_axes=case['rotation_axes'],
         config_sha256=config_sha, **context,
@@ -1119,6 +1215,12 @@ def run_case(case, arguments, out, package, mode, groups,
         x_peak_mm=float(np.max(np.abs(p_error[:, 0])))*1000,
         y_peak_mm=float(np.max(np.abs(p_error[:, 1])))*1000,
         z_peak_mm=float(np.max(np.abs(p_error[:, 2])))*1000,
+
+        # Recovery after the stimulus stops. Pulse cases only - see above.
+        recover_s=recover_s, recover_entered_s=recover_entered_s,
+        recover_residual_mm=recover_residual_mm,
+        recover_tolerance_mm=arguments.recover_tolerance,
+        recover_hold_s=arguments.recover_hold,
 
         # Orientation: Stage 4's angle, then the error rotation vector.
         orientation_rms_mrad=rms(angles)*1000,
@@ -1197,9 +1299,11 @@ def run_case(case, arguments, out, package, mode, groups,
 
     write_traces(out, name, samples)
     print('%s %s: xyz RMS %.3f mm, orientation RMS %.3f mrad, cross %s, '
-          'active %.1f%%, status %s'
-          % (mode, name, row['xyz_rms_mm'], row['orientation_rms_mrad'],
+          'excited %.1f%%, recover %s, active %.1f%%, status %s'
+          % (variant, name, row['xyz_rms_mm'], row['orientation_rms_mrad'],
              ('%.3f mm' % row['cross_translation_rms_mm']) if cross_translation else '-',
+             row['rotation_excited_pct'],
+             ('%.2f s' % row['recover_s']) if row['recover_s'] != '' else '-',
              row['active_pct'], row['reasons']), flush=True)
 
     if mode == 'off' and row['applied_peak_nm'] > NEGLIGIBLE:
@@ -1227,8 +1331,19 @@ def run_case(case, arguments, out, package, mode, groups,
         # is the law working hard. The bar scales with how much of the window
         # the stimulus actually covers.
         duty = min(1.0, case['stimulus_duration']/case['score_duration'])
-        if excited_rotation and (row['tool_peak_nm'] <= NEGLIGIBLE
-                                 or row['field_peak_nm'] <= NEGLIGIBLE
+        # A deliberate zero weight makes the tool and field torque zero by
+        # construction: it is the floor a weight scan is read against, and the
+        # magnitude half of this guard would fail it for doing exactly what it
+        # was asked. Only that half is waived - the gate must still have opened
+        # for the right number of samples, which is the part that catches a run
+        # whose rotation law never ran at all.
+        weight = rospy.get_param('/%s/inertia_rotation_gain' % ARM, 1.0)
+        weight = (sum(weight)/len(weight) if isinstance(weight, (list, tuple))
+                  else float(weight))
+        unweighted = weight == 0.0
+        if excited_rotation and ((not unweighted
+                                  and (row['tool_peak_nm'] <= NEGLIGIBLE
+                                       or row['field_peak_nm'] <= NEGLIGIBLE))
                                  or row['rotation_active_pct'] < 70*duty):
             failures.append('%s did not exercise the rotation law for enough samples '
                             '(%.1f%% active against a %.1f%% bar)'

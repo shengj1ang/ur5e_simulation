@@ -60,7 +60,32 @@ import sys
 
 import numpy as np
 
-MODES = ('off', 'legacy', 'six_dof')
+# The variants a block may contain, in reporting order. `off`, `legacy` and
+# `six_dof` are controller modes and their own variant; `six_dof_gated` and
+# `six_dof_tuned` are mode six_dof at the commanded gate, the second at a
+# retuned rotation weight. Overridable from the command line, which is how a
+# gain sweep reuses this file: its points are variants too, and it reads the
+# per-variant means rather than the pairwise columns.
+MODES = ('off', 'legacy', 'six_dof', 'six_dof_gated', 'six_dof_tuned')
+
+# (column label, column prefix, minuend, subtrahend). The first two are the
+# Stage 4 and Stage 5 comparisons under their original names, so the archived
+# summaries stay readable against a new one. The next two are the point of
+# this block: `gate_fix` is the gate change alone, at the shipped weight, and
+# `gain_tune` is the weight change alone, on top of the fixed gate. Keeping
+# them apart is the whole reason six_dof_gated is run at gain 1.0. The last
+# two put each new variant against the archived translation-only law.
+#
+# A comparison whose two sides are not both present is skipped, so a block
+# that ran three variants produces the Stage 5 columns and nothing emptier.
+COMPARISONS = (
+    ('six_dof_minus_legacy', 'sd_vs_leg',   'six_dof',       'legacy'),
+    ('legacy_minus_off',     'leg_vs_off',  'legacy',        'off'),
+    ('gated_minus_six_dof',  'gate_fix',    'six_dof_gated', 'six_dof'),
+    ('tuned_minus_gated',    'gain_tune',   'six_dof_tuned', 'six_dof_gated'),
+    ('gated_minus_legacy',   'gated_vs_leg', 'six_dof_gated', 'legacy'),
+    ('tuned_minus_legacy',   'tuned_vs_leg', 'six_dof_tuned', 'legacy'),
+)
 
 # The metrics the Stage 5 brief asks to be reported, in reporting order. The
 # first two are Stage 4's columns under Stage 4's names, so its table can be
@@ -76,6 +101,11 @@ FEATURED = (
     'tip_rate_rms_mrad_s', 'joint_speed_rms_rad_s',
     'applied_rms_nm', 'applied_peak_nm', 'offset_rms_mrad', 'offset_peak_mrad',
     'joint_effort_rms_nm', 'command_rate_rms_rad_s',
+    # Pulse cases only. Blank on a steady case, where the stimulus is still
+    # running when the scored window closes - see the recovery block in
+    # verify_stage5_batch.py - and a blank is carried through as 'no data'
+    # rather than averaged as a zero.
+    'recover_s', 'recover_entered_s', 'recover_residual_mm',
 )
 
 # Must agree across the three modes of a block for the triple to be a pair.
@@ -94,20 +124,29 @@ def number(text):
         return None
 
 
-def read_runs(root):
-    """Every mode run under the sweep root, as {(seed, mode): {case: row}}."""
+def read_runs(root, variants=MODES):
+    """Every variant run under the sweep root, as {(seed, variant): {case: row}}.
+
+    The variant is read from the rows, which is where the runner records what
+    was actually launched, and only falls back to the directory name for a
+    block written before that column existed. A directory whose variant is not
+    being reported is skipped rather than guessed at.
+    """
     runs, seen = {}, []
     for summary in sorted(Path(root).glob('block-*/*/stage5-checks.csv')):
-        mode = summary.parent.name
-        if mode not in MODES:
-            continue
         with summary.open() as stream:
             rows = list(csv.DictReader(stream))
         if not rows:
             continue
+        variant = rows[0].get('variant') or summary.parent.name
+        if variant not in variants:
+            continue
+        labels = {row.get('variant') or variant for row in rows}
+        assert len(labels) == 1, (
+            '%s mixes variants %s in one run' % (summary, sorted(labels)))
         seed = int(rows[0]['seed'])
-        runs[(seed, mode)] = {row['case']: row for row in rows}
-        seen.append((seed, mode, summary.parent, len(rows)))
+        runs[(seed, variant)] = {row['case']: row for row in rows}
+        seen.append((seed, variant, summary.parent, len(rows)))
     return runs, seen
 
 
@@ -147,8 +186,8 @@ def integrity(runs, seen, out):
     return rows
 
 
-def pair(runs):
-    """One row per (seed, case) with all three modes, plus the differences."""
+def pair(runs, variants=MODES):
+    """One row per (seed, case) over the variants present, plus the differences."""
     rows, dropped = [], []
     seeds = sorted({seed for seed, _ in runs})
     for seed in seeds:
@@ -221,11 +260,12 @@ def pair(runs):
                                        else max(decays))
             for metric in FEATURED:
                 values = {mode: number(cells[mode].get(metric)) for mode in present}
-                for mode in MODES:
+                for mode in variants:
                     row['%s_%s' % (metric, mode)] = (
                         '' if values.get(mode) is None else values[mode])
-                for label, (a, b) in (('six_dof_minus_legacy', ('six_dof', 'legacy')),
-                                      ('legacy_minus_off', ('legacy', 'off'))):
+                for label, _, a, b in COMPARISONS:
+                    if a not in variants or b not in variants:
+                        continue
                     first, second = values.get(a), values.get(b)
                     row['%s_%s' % (metric, label)] = (
                         '' if first is None or second is None else first - second)
@@ -233,7 +273,7 @@ def pair(runs):
     return rows, dropped
 
 
-def summarise(paired, factor):
+def summarise(paired, factor, variants=MODES):
     """Across seeds, per case and metric: the means, the difference, a verdict."""
     rows = []
     by_case = {}
@@ -245,21 +285,27 @@ def summarise(paired, factor):
         context = {key: entries[0][key] for key in CONTEXT}
         for metric in FEATURED:
             means = {}
-            for mode in MODES:
+            for mode in variants:
                 values = [row['%s_%s' % (metric, mode)] for row in entries]
                 values = [value for value in values if value != '']
                 means[mode] = float(np.mean(values)) if values else ''
             out = dict(case=case, metric=metric, seeds=len(entries), **context)
-            out.update({'mean_' + mode: means[mode] for mode in MODES})
-            reference = [zero[row['seed']]['%s_six_dof' % metric] for row in entries
+            out.update({'mean_' + mode: means[mode] for mode in variants})
+            # The quiet floor, so every case has the no-disturbance value of
+            # the same metric beside it. One column per variant now: the gate
+            # change is expected to move this floor, so collapsing it to one
+            # variant's value would hide the thing being measured.
+            for mode in variants:
+                floor = [zero[row['seed']]['%s_%s' % (metric, mode)] for row in entries
                          if row['seed'] in zero]
-            reference = [value for value in reference if value != '']
-            out['zero_reference'] = float(np.mean(reference)) if reference else ''
+                floor = [value for value in floor if value != '']
+                out['zero_' + mode] = float(np.mean(floor)) if floor else ''
 
-            for label in ('six_dof_minus_legacy', 'legacy_minus_off'):
+            for label, prefix, _, baseline_mode in COMPARISONS:
+                if '%s_%s' % (metric, label) not in (entries[0] if entries else {}):
+                    continue
                 deltas = [row['%s_%s' % (metric, label)] for row in entries]
                 deltas = [value for value in deltas if value != '']
-                prefix = 'sd_vs_leg' if label == 'six_dof_minus_legacy' else 'leg_vs_off'
                 if not deltas:
                     out.update({prefix + '_mean': '', prefix + '_pct': '',
                                 prefix + '_sem': '', prefix + '_agree': '',
@@ -269,7 +315,7 @@ def summarise(paired, factor):
                 mean = float(np.mean(deltas))
                 sem = (float(np.std(deltas, ddof=1)/np.sqrt(len(deltas)))
                        if len(deltas) > 1 else float('nan'))
-                baseline = means['legacy'] if label == 'six_dof_minus_legacy' else means['off']
+                baseline = means.get(baseline_mode, '')
                 agree = int(np.sum(np.sign(deltas) == np.sign(mean))) if mean else len(deltas)
                 if agree < len(deltas):
                     verdict = 'unresolved'
@@ -302,21 +348,29 @@ def write(path, rows):
         writer.writerows(rows)
 
 
-def report(summary, metric, factor):
-    """The headline table for one metric, worst regression first."""
+def cell(value, template='%9.3f'):
+    """A mean that may be blank. A blank is not a zero, and is not shown as one."""
+    return template % value if isinstance(value, float) else '%9s' % '-'
+
+
+def report(summary, metric, factor, comparison):
+    """The headline table for one metric and one comparison, worst first."""
+    label, prefix, a, b = comparison
     rows = [row for row in summary if row['metric'] == metric
-            and row['sd_vs_leg_mean'] != '']
-    rows.sort(key=lambda row: -row['sd_vs_leg_mean'])
-    print('\n%s: six_dof against legacy, %d seeds, verdict at %g standard errors'
-          % (metric, max(row['seeds'] for row in rows) if rows else 0, factor))
-    print('%-17s %9s %9s %9s %9s %8s %6s  %s'
-          % ('case', 'off', 'legacy', 'six_dof', 'delta', 'pct', 'agree', 'verdict'))
+            and row.get(prefix + '_mean') not in (None, '')]
+    if not rows:
+        return
+    rows.sort(key=lambda row: -row[prefix + '_mean'])
+    print(chr(10) + '%s: %s against %s, %d seeds, verdict at %g standard errors'
+          % (metric, a, b, max(row['seeds'] for row in rows), factor))
+    print('%-17s %9s %9s %9s %8s %6s  %s'
+          % ('case', b[:9], a[:9], 'delta', 'pct', 'agree', 'verdict'))
     for row in rows:
-        print('%-17s %9.3f %9.3f %9.3f %+9.3f %7s%% %6s  %s'
-              % (row['case'], row['mean_off'], row['mean_legacy'], row['mean_six_dof'],
-                 row['sd_vs_leg_mean'],
-                 ('%+.1f' % row['sd_vs_leg_pct']) if row['sd_vs_leg_pct'] != '' else '-',
-                 row['sd_vs_leg_agree'], row['sd_vs_leg_verdict']))
+        print('%-17s %s %s %+9.3f %7s%% %6s  %s'
+              % (row['case'], cell(row.get('mean_' + b)), cell(row.get('mean_' + a)),
+                 row[prefix + '_mean'],
+                 ('%+.1f' % row[prefix + '_pct']) if row[prefix + '_pct'] != '' else '-',
+                 row[prefix + '_agree'], row[prefix + '_verdict']))
 
 
 def main():
@@ -327,22 +381,33 @@ def main():
     parser.add_argument('--factor', type=float, default=2.0,
                         help='standard errors a mean difference must clear for a verdict')
     parser.add_argument('--report', nargs='+',
-                        default=['xyz_rms_mm', 'orientation_rms_mrad',
+                        default=['xyz_rms_mm', 'xyz_peak_mm', 'orientation_rms_mrad',
+                                 'command_rate_rms_rad_s', 'recover_s',
                                  'cross_translation_rms_mm', 'applied_rms_nm'])
+    parser.add_argument('--variants', nargs='+', default=list(MODES),
+                        help='which variants to report, in order; default all five')
+    parser.add_argument('--compare', nargs='+',
+                        default=['gate_fix', 'gain_tune', 'sd_vs_leg'],
+                        help='comparison prefixes to print; see COMPARISONS')
     arguments = parser.parse_args()
+    unknown = [name for name in arguments.variants if name not in MODES]
+    assert not unknown, 'not a known variant: %s' % unknown
+    chosen = [entry for entry in COMPARISONS if entry[1] in arguments.compare]
+    missing = set(arguments.compare) - {entry[1] for entry in chosen}
+    assert not missing, 'not a known comparison prefix: %s' % sorted(missing)
     out = (arguments.out or arguments.root).resolve()
     out.mkdir(parents=True, exist_ok=True)
 
-    runs, seen = read_runs(arguments.root)
+    runs, seen = read_runs(arguments.root, arguments.variants)
     if not runs:
-        raise SystemExit('no block-*/<mode>/stage5-checks.csv under %s' % arguments.root)
+        raise SystemExit('no block-*/<variant>/stage5-checks.csv under %s' % arguments.root)
     integrity(runs, seen, out/'stage5-integrity.csv')
-    paired, dropped = pair(runs)
+    paired, dropped = pair(runs, arguments.variants)
     write(out/'stage5-paired.csv', paired)
-    summary = summarise(paired, arguments.factor)
+    summary = summarise(paired, arguments.factor, arguments.variants)
     write(out/'stage5-summary.csv', summary)
 
-    print('%d mode runs, %d paired (seed, case) rows, %d cases'
+    print('%d variant runs, %d paired (seed, case) rows, %d cases'
           % (len(seen), len(paired), len({row['case'] for row in paired})))
     for seed, mode, directory, count in seen:
         print('  seed %-9d %-8s %2d cases  %s' % (seed, mode, count, directory))
@@ -351,7 +416,8 @@ def main():
         for line in dropped:
             print('  ' + line)
     for metric in arguments.report:
-        report(summary, metric, arguments.factor)
+        for comparison in chosen:
+            report(summary, metric, arguments.factor, comparison)
     print('\nwrote stage5-integrity.csv, stage5-paired.csv and stage5-summary.csv into %s' % out)
     return 0
 

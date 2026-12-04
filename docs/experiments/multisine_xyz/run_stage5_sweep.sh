@@ -113,6 +113,15 @@ for seed in "${seeds[@]}"; do
         if [[ -n ${UR5E_STAGE5_UNREST:-} ]]; then
             extra+=(--unrest-tolerance "$UR5E_STAGE5_UNREST")
         fi
+        # One recovery tolerance across every variant of a comparison - see
+        # --recover-tolerance in verify_stage5_batch.py for why a per-run
+        # default would measure the quiet floor instead of the recovery.
+        if [[ -n ${UR5E_STAGE5_RECOVER_TOLERANCE:-} ]]; then
+            extra+=(--recover-tolerance "$UR5E_STAGE5_RECOVER_TOLERANCE")
+        fi
+        if [[ -n ${UR5E_STAGE5_RECOVER_HOLD:-} ]]; then
+            extra+=(--recover-hold "$UR5E_STAGE5_RECOVER_HOLD")
+        fi
         say "seed $seed mode $mode starting"
         if bash "$here/run_stage5_batch.sh" "$block" "$mode" "$manifest" "${extra[@]}"; then
             say "seed $seed mode $mode ok"

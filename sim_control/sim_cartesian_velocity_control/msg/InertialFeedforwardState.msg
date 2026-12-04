@@ -16,6 +16,11 @@ string status              # disabled, no_excitation, no_attitude, ik_error, ik_
 bool attitude_fresh
 bool angular_target_fresh
 bool rotation_excited
+# A commanded angular acceleration passed its deadband within the last
+# rotation_gate_hold seconds. Latched under either gate, so that a measured-gate
+# run still records whether the rotation its gate admitted was ever asked for;
+# under the commanded gate this is what rotation_excited follows.
+bool rotation_commanded
 float64[] translation_torque  # legacy translation, after its original axis weighting and projection, N*m
 float64[] tool_torque         # rotational tool increment, weighted, N*m
 float64[] field_torque        # rotational wrench increment, weighted, N*m

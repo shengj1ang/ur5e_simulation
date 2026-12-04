@@ -696,6 +696,7 @@ void CartesianVelocityControllerSim::starting(const ros::Time& time)
 {
   CartesianVelocityControllerBase::starting(time);
   started_at_ = time;
+  rotation_commanded_until_ = ros::Time();
   if (inertia_feedforward_enabled_)
   {
     KDL::SetToZero(inertial_offset_);
@@ -782,6 +783,23 @@ bool CartesianVelocityControllerSim::setupSixDof(ros::NodeHandle& n)
   n.param("base_angular_velocity_deadband", base_angular_velocity_deadband_, base_angular_velocity_deadband_);
   n.param("base_angular_acceleration_deadband", base_angular_acceleration_deadband_,
           base_angular_acceleration_deadband_);
+  std::string gate;
+  n.param<std::string>("rotation_gate", gate, "measured");
+  if (gate == "measured")
+    rotation_gate_ = RotationGate::Measured;
+  else if (gate == "commanded")
+    rotation_gate_ = RotationGate::Commanded;
+  else
+  {
+    ROS_ERROR("rotation_gate must be measured or commanded, got '%s'", gate.c_str());
+    return false;
+  }
+  n.param("rotation_gate_hold", rotation_gate_hold_, rotation_gate_hold_);
+  if (!std::isfinite(rotation_gate_hold_) || rotation_gate_hold_ < 0.0)
+  {
+    ROS_ERROR("rotation_gate_hold must be finite and non-negative");
+    return false;
+  }
   if (!std::isfinite(max_base_rotation_age_) || max_base_rotation_age_ <= 0.0 ||
       !std::isfinite(base_angular_velocity_deadband_) || base_angular_velocity_deadband_ < 0.0 ||
       !std::isfinite(base_angular_acceleration_deadband_) || base_angular_acceleration_deadband_ < 0.0)
@@ -837,10 +855,14 @@ bool CartesianVelocityControllerSim::setupSixDof(ros::NodeHandle& n)
     base_angular_acceleration_subscriber_ = n.subscribe(
         angular_topic, 1, &CartesianVelocityControllerSim::baseAngularAccelerationCallback,
         this, ros::TransportHints().tcpNoDelay());
+  const std::string gate_description = rotation_gate_ == RotationGate::Commanded
+      ? "commanded, holding " + std::to_string(rotation_gate_hold_) + " s"
+      : std::string("measured, deadband ") + std::to_string(base_angular_velocity_deadband_) +
+        " rad/s";
   ROS_INFO("Cartesian velocity controller: six-axis base feedforward, rotation weights "
-           "%.3g %.3g %.3g, attitude and rate from %s, angular acceleration from %s",
+           "%.3g %.3g %.3g, %s gate, attitude and rate from %s, angular acceleration from %s",
            inertia_rotation_gain_[0], inertia_rotation_gain_[1], inertia_rotation_gain_[2],
-           motion_topic.c_str(), angular_topic.c_str());
+           gate_description.c_str(), motion_topic.c_str(), angular_topic.c_str());
   return true;
 }
 
@@ -1144,14 +1166,54 @@ void CartesianVelocityControllerSim::writeVelocityCommands(const ros::Time& time
       alpha = pose->world_to_base * angular->linear;
     gravity_delta = pose->world_to_base * KDL::Vector(0.0, 0.0, -9.81) - nominal_gravity_;
   }
-  // Do not turn the noise floor of the pose differentiator into a continuous
-  // rotational command. A fresh command above the floor also admits turnarounds.
-  const bool rotation_excited = attitude_fresh && (omega.Norm() > base_angular_velocity_deadband_ ||
-      alpha.Norm() > base_angular_acceleration_deadband_);
+  // What opens the rotational increment.
+  //
+  // The measured gate asks whether the base is rotating. That is not the same
+  // question as whether a rotation was commanded, and on this plant the two
+  // cannot be separated by magnitude: the gantry's rotational joints are
+  // compliant, so a purely translational disturbance rotates the base through
+  // the arm's own reaction. Measured on the archived pulse_trans run - a case
+  // whose commanded rotation is identically zero on all three axes - the
+  // pose-derived rate reached 0.125 rad/s with the increment running and
+  // 0.193 rad/s with it off, five to eight times the 0.025 rad/s deadband,
+  // while RotationMultisine's own commanded-rate limit is 0.30 rad/s. The two
+  // bands overlap almost completely, so no deadband on the measured rate can
+  // tell a commanded rotation from a reaction to a push. The gate was open for
+  // 66.5 % of that run's samples and the increment it admitted was a
+  // correction for a rotation nobody asked for.
+  //
+  // The commanded gate keys on the commanded angular acceleration instead, and
+  // holds for rotation_gate_hold seconds past the last sample above the
+  // deadband so the command's own zero crossings do not chatter it: a
+  // multisine's slowest tone is 0.3 Hz here, whose half period is 1.7 s, and
+  // the default hold is well inside that while being far longer than a
+  // crossing. The measured rate and attitude are unchanged as inputs to the
+  // dynamics - they just no longer decide whether the dynamics run.
+  const bool angular_command = angular_target_fresh &&
+      alpha.Norm() > base_angular_acceleration_deadband_;
+  if (angular_command)
+    rotation_commanded_until_ = time + ros::Duration(rotation_gate_hold_);
+  const bool rotation_commanded = !rotation_commanded_until_.isZero() &&
+      time <= rotation_commanded_until_;
+  const bool commanded_gate = rotation_gate_ == RotationGate::Commanded;
+  const bool rotation_excited = attitude_fresh &&
+      (commanded_gate ? rotation_commanded
+                      : (omega.Norm() > base_angular_velocity_deadband_ ||
+                         alpha.Norm() > base_angular_acceleration_deadband_));
   const bool rotation_weighted = inertia_rotation_gain_[0] != 0.0 ||
       inertia_rotation_gain_[1] != 0.0 || inertia_rotation_gain_[2] != 0.0;
   const bool rotation_requested = rotation_excited && rotation_weighted;
-  const bool tilt_requested = attitude_fresh && ff_gravity_ != 0.0 && gravity_delta.Norm() > 1e-6;
+  // The tilt term is the nominal gravity vector rotating in root_name, and it
+  // is real whenever the base is really tilted. But its 1 urad threshold is far
+  // below any tilt this plant holds still at, so under the measured gate it is
+  // effectively always on, and on the archived pulse_trans run it was the
+  // largest of the three rotational pieces - 0.079 N*m rms against the tool
+  // increment's 0.042 and the field's 0.035. A tilt nobody commanded is the
+  // same reaction the gate above rejects, so the commanded gate puts this
+  // behind it too and leaves an uncommanded tilt to the feedback, which is what
+  // every archived legacy result did with it.
+  const bool tilt_requested = attitude_fresh && ff_gravity_ != 0.0 &&
+      gravity_delta.Norm() > 1e-6 && (!commanded_gate || rotation_commanded);
   const bool translation_requested = fresh_input && (compensation.any() || experiment) &&
                                     input->linear.Norm() > 0.0;
   const bool mode_on = base_feedforward_mode_ != BaseFeedforwardMode::Off;
@@ -1191,6 +1253,7 @@ void CartesianVelocityControllerSim::writeVelocityCommands(const ros::Time& time
     state->attitude_fresh = attitude_fresh;
     state->angular_target_fresh = angular_target_fresh;
     state->rotation_excited = rotation_excited;
+    state->rotation_commanded = rotation_commanded;
     state->status = !mode_on ? "disabled" : reference_ik_status_ < 0 ? "ik_error"
         : reference_ik_status_ > 0 ? "ik_singular" : reference_speed_limited_ ? "velocity_limited"
         : dt <= 0.0 ? "invalid_period" : compensate_inertia ? "active"

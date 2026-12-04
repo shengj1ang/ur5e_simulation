@@ -10,6 +10,16 @@
        was measured with. See computeRotationTorque() in
        sim_cartesian_velocity_control. -->
   <arg name="base_feedforward_mode" default=""/>
+  <!-- measured or commanded. Empty keeps sim_vel_controller.yaml's value,
+       which is measured - the gate every archived six_dof result was measured
+       with. See the gate in writeVelocityCommands(). -->
+  <arg name="rotation_gate" default=""/>
+  <!-- Seconds the commanded gate holds past the last command. Empty keeps
+       sim_vel_controller.yaml's value. -->
+  <arg name="rotation_gate_hold" default=""/>
+  <!-- Weight on the tool and link rotation increments. Empty keeps
+       sim_vel_controller.yaml's value, which is 1.0. -->
+  <arg name="inertia_rotation_gain" default=""/>
 
   <param name="topic_arm_state" value="$(arg STATE_TOPIC_ARM)"/>
   <param name="topic_arm_command" value="$(arg CMD_TOPIC_ARM) "/>
@@ -45,6 +55,15 @@
   <param name="sim_cartesian_velocity_controller_sim/base_feedforward_mode"
          value="$(arg base_feedforward_mode)"
          if="$(eval arg('base_feedforward_mode') != '')"/>
+  <param name="sim_cartesian_velocity_controller_sim/rotation_gate"
+         value="$(arg rotation_gate)"
+         if="$(eval arg('rotation_gate') != '')"/>
+  <param name="sim_cartesian_velocity_controller_sim/rotation_gate_hold"
+         type="double" value="$(arg rotation_gate_hold)"
+         if="$(eval arg('rotation_gate_hold') != '')"/>
+  <param name="sim_cartesian_velocity_controller_sim/inertia_rotation_gain"
+         type="double" value="$(arg inertia_rotation_gain)"
+         if="$(eval arg('inertia_rotation_gain') != '')"/>
   <node name="arm_controller_spawner_two" pkg="controller_manager" type="controller_manager" args="load sim_cartesian_velocity_controller_sim" respawn="false" output="screen"/>
   <!-- Make sure to start this in the namespace of the hardware interface -->
   <node pkg="sim_pid_control" name="sim_pid_controller" type="pid_controller_node" output="screen"/>

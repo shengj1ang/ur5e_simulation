@@ -1,0 +1,7 @@
+weight,directory,zero,mixed,rpy,pulse_rot
+0.0,/home/administrator/ur5e_sim_ws/experiment_results/gate_gain/gain-0/block-60241/six_dof_tuned,2.2209365352310892,9.69115575008453,6.837773219752818,4.057421441077767
+0.25,/home/administrator/ur5e_sim_ws/experiment_results/gate_gain/gain-0.25/block-60241/six_dof_tuned,1.7207175149369753,9.56116601844556,6.466475184517254,4.022848468306552
+0.5,/home/administrator/ur5e_sim_ws/experiment_results/gate_gain/gain-0.5/block-60241/six_dof_tuned,2.1826476907568595,9.878491781168895,6.68091268680913,6.829453286787675
+0.75,/home/administrator/ur5e_sim_ws/experiment_results/gate_gain/gain-0.75/block-60241/six_dof_tuned,3.0804811312230655,9.765542436526772,6.403278845367707,4.425356352096661
+1.0,/home/administrator/ur5e_sim_ws/experiment_results/gate_gain/gain-1.0/block-60241/six_dof_tuned,1.717730908819495,9.474894542499303,6.525855465356045,3.719764867034068
+1.25,/home/administrator/ur5e_sim_ws/experiment_results/gate_gain/gain-1.25/block-60241/six_dof_tuned,2.6190996413046497,9.880726506362711,6.6037882813975095,4.03260897095868
