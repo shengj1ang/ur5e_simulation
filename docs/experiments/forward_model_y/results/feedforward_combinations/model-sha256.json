@@ -1,0 +1,9 @@
+{
+  "explicit/model_dynamics.json": "462af3c04adfc75eb64d643d11ffd3c2fcb73e911e7af3ccf3e4b6f3389fe364",
+  "explicit/model_mlp128.json": "73e9c478e43ddd5f1c587e56d9da2362e12736040c75fbeaac6d35ad10324f3e",
+  "explicit/model_mlp256.json": "c68692ed2eb9b592565398ba981bf1c4788be1a6e8c439c075fdd1188ffb7b34",
+  "explicit/model_ridge.json": "53c35b7cbae27c741b17a5284e47a56ae81d9c910d102f2d6873737a5c39f7f8",
+  "second_order/model_mlp128.json": "bab8653992ae2f5d96613fc179f8ddf8fcdddfb2a77ff8c436625d34b3982fcf",
+  "second_order/model_mlp256.json": "f7eac1a0de0faf4e070936027c2026d625f3818ce54aef94f73b236b34a3c34a",
+  "second_order/model_ridge.json": "27d120c70fd9b7890f47fbcec05f81cd92406cb0308301032cd89d49514cd864"
+}
