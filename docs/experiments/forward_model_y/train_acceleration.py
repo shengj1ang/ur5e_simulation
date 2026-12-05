@@ -29,7 +29,7 @@ def reference_acceleration(velocity):
     return low_pass(signal.savgol_filter(velocity, 9, 3, deriv=1, delta=DT))
 
 
-def objective_data(root, run):
+def objective_data(root, run, match_collection_command=False, base_response=None):
     raw = Path(root) / "runs" / run["run"]
     _, base = dataset.read_csv(raw / "base.csv")
     _, commands = dataset.read_csv(raw / "command.csv")
@@ -43,9 +43,20 @@ def objective_data(root, run):
     command = dataset.hold(stamps, commands[:, 0], commands[:, 1])
     # The baseline knows its own planned waveform. Rebuild that signal rather
     # than differentiating transport jitter in the logged command timestamps.
-    planned = profiles.WAVEFORMS[run["family"]](timeline, duration=run["duration"],
-                                                **run["parameters"])
-    nominal = models.simulate(np.gradient(planned, DT), 2 * np.pi * 20.61, 0.25, DT)
+    if match_collection_command:
+        # Normalize on the driven interval before padding with rest, just as
+        # collection and closed loop do. Multisine amplitude depends on this.
+        command_t, command_v = profiles.command(dict(family=run["family"],
+                                                      duration=run["duration"], **run["parameters"]))
+        planned = np.interp(timeline, command_t, command_v, left=0.0, right=0.0)
+    else:
+        planned = profiles.WAVEFORMS[run["family"]](timeline, duration=run["duration"],
+                                                    **run["parameters"])
+    commanded_acceleration = np.gradient(planned, DT)
+    if base_response is None:
+        nominal = models.simulate(commanded_acceleration, 2 * np.pi * 20.61, 0.25, DT)
+    else:
+        nominal = base_response(commanded_acceleration, DT)
     label_velocity = np.interp(stamps, base[:, 0], base[:, 9])
     target = reference_acceleration(label_velocity)
     slots = np.arange(SPAN - 1, len(stamps) - 4)

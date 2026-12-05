@@ -49,12 +49,14 @@ BASELINE = "deployed"
 # the groups a session actually ran are drawn or tabulated, so this list covers
 # the sessions before the phase groups existed as well.
 ORDER = ("truth", "none", "deployed", "deployed_lead", "aligned",
-         "learned", "learned_centred", "accel_ridge", "accel_mlp", "accel_timed",
+         "learned", "learned_centred", "accel_ridge", "accel_mlp_original", "accel_mlp",
+         "accel_mlp_wide", "accel_timed",
          "dynamics", "dynamics_calibrated", "dynamics_timed", "dynamics_ridge")
 COLOUR = {"truth": "#2ca02c", "none": "#8c8c8c", "deployed": "#d62728",
           "deployed_lead": "#e377c2", "aligned": "#ff7f0e",
           "learned": "#1f77b4", "learned_centred": "#17becf",
-          "accel_ridge": "#9467bd", "accel_mlp": "#bc7b28", "accel_timed": "#007c71",
+          "accel_ridge": "#9467bd", "accel_mlp_original": "#6b7280",
+          "accel_mlp": "#bc7b28", "accel_mlp_wide": "#46515c", "accel_timed": "#007c71",
           "dynamics": "#2f6f9f", "dynamics_calibrated": "#4f9ac8",
           "dynamics_timed": "#1b4f72", "dynamics_ridge": "#6f4f9f"}
 LABEL = {"truth": "measured base acceleration",
@@ -65,7 +67,9 @@ LABEL = {"truth": "measured base acceleration",
          "learned": "small network",
          "learned_centred": "network, centred difference",
          "accel_ridge": "direct acceleration, ridge residual",
+         "accel_mlp_original": "direct acceleration, original MLP residual",
          "accel_mlp": "direct acceleration, MLP residual",
+         "accel_mlp_wide": "direct acceleration, wider MLP residual",
          "accel_timed": "direct acceleration, time calibrated",
          "dynamics": "rigid-body model",
          "dynamics_calibrated": "rigid-body model, calibrated output",

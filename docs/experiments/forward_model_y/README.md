@@ -49,6 +49,12 @@ python3 plots.py    ~/results/fm  ~/results/fm_models
 `--only NAME` or `--split train` drives part of it. `train.py --quick` cuts the
 epochs down for a smoke test.
 
+The [training-data follow-up](results/acceleration_augmentation/README.md)
+adds two batches of Y-axis multisine and pulse runs and compares the same
+residual models on the original holdout data. The
+[seed and network-width study](results/seed_study/README.md) compares a wider
+MLP across three training seeds and fresh offline and closed-loop conditions.
+
 ## What was recorded
 
 One Gazebo bringup, the arm held at the SRDF `init` pose by

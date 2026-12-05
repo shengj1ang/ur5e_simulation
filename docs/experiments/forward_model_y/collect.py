@@ -294,12 +294,22 @@ def main():
     parser.add_argument("--only", default="")
     parser.add_argument("--split", default="")
     parser.add_argument("--limit", type=int, default=0)
+    catalogue = parser.add_mutually_exclusive_group()
+    catalogue.add_argument("--augment-training", action="store_true",
+                           help="collect the additional Y-axis training runs only")
+    catalogue.add_argument("--seed-study", action="store_true",
+                           help="collect the new seed-study training, validation and test runs")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--probe", action="store_true",
                         help="report what the bringup publishes, then stop")
     args = parser.parse_args(rospy.myargv()[1:])
 
-    runs = profiles.catalogue()
+    if args.seed_study:
+        runs = profiles.seed_study_catalogue()
+    elif args.augment_training:
+        runs = profiles.augmentation_catalogue()
+    else:
+        runs = profiles.catalogue()
     if args.only:
         wanted = set(args.only.split(","))
         runs = [r for r in runs if r["run"] in wanted or r["family"] in wanted]

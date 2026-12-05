@@ -1,0 +1,176 @@
+{
+  "balance_conditions": true,
+  "base_imu": true,
+  "base_imu_low_pass_hz": 35.0,
+  "base_imu_rejected": 0,
+  "base_imu_samples": 68379,
+  "conditions": {
+    "random_multisine_1689051655": {
+      "duration": 10.0,
+      "family": "multisine",
+      "holdout": "fresh_spectrum",
+      "peak": 0.1332497401980545,
+      "run": "seedstudy_01_multisine_test",
+      "seed": 1689051655,
+      "seen": "fresh phase seed and spectrum",
+      "split": "test",
+      "tones": [
+        3.21,
+        4.37,
+        5.66,
+        6.83,
+        7.61
+      ]
+    },
+    "random_multisine_362281008": {
+      "duration": 10.0,
+      "family": "multisine",
+      "holdout": "fresh_spectrum",
+      "peak": 0.26,
+      "run": "seedstudy_01_multisine_test",
+      "seed": 362281008,
+      "seen": "fresh phase seed and spectrum",
+      "split": "test",
+      "tones": [
+        0.56,
+        0.92,
+        1.52,
+        2.36,
+        3.18
+      ]
+    },
+    "random_multisine_3630840298": {
+      "duration": 10.0,
+      "family": "multisine",
+      "holdout": "fresh_spectrum",
+      "peak": 0.26,
+      "run": "seedstudy_01_multisine_test",
+      "seed": 3630840298,
+      "seen": "fresh phase seed and spectrum",
+      "split": "test",
+      "tones": [
+        0.82,
+        1.67,
+        2.83,
+        4.61,
+        7.19
+      ]
+    },
+    "random_multisine_4241298223": {
+      "duration": 10.0,
+      "family": "multisine",
+      "holdout": "fresh_spectrum",
+      "peak": 0.26,
+      "run": "seedstudy_01_multisine_test",
+      "seed": 4241298223,
+      "seen": "fresh phase seed and spectrum",
+      "split": "test",
+      "tones": [
+        0.82,
+        1.67,
+        2.83,
+        4.61,
+        7.19
+      ]
+    },
+    "random_multisine_4264882506": {
+      "duration": 10.0,
+      "family": "multisine",
+      "holdout": "fresh_spectrum",
+      "peak": 0.12737314860181084,
+      "run": "seedstudy_01_multisine_test",
+      "seed": 4264882506,
+      "seen": "fresh phase seed and spectrum",
+      "split": "test",
+      "tones": [
+        3.21,
+        4.37,
+        5.66,
+        6.83,
+        7.61
+      ]
+    },
+    "random_multisine_81134976": {
+      "duration": 10.0,
+      "family": "multisine",
+      "holdout": "fresh_spectrum",
+      "peak": 0.26,
+      "run": "seedstudy_01_multisine_test",
+      "seed": 81134976,
+      "seen": "fresh phase seed and spectrum",
+      "split": "test",
+      "tones": [
+        0.56,
+        0.92,
+        1.52,
+        2.36,
+        3.18
+      ]
+    }
+  },
+  "groups": [
+    "accel_ridge",
+    "accel_mlp",
+    "accel_mlp_wide"
+  ],
+  "lead_samples": 2.5,
+  "max_update_rate": 0.0,
+  "pose": "1st_reco_start",
+  "post_roll_s": 3.0,
+  "pre_roll_s": 2.5,
+  "rate_hz": 200.0,
+  "recovery_bands_mm": [
+    1.0,
+    0.2,
+    0.1
+  ],
+  "recovery_dwell_s": 0.5,
+  "repeats": 1,
+  "second_order_fits": {
+    "all four": {
+      "damping": 0.2910302736823216,
+      "delay": -0.6671694879961796,
+      "delay_ms": -3.3358474399808977,
+      "delay_samples": -0.6671694879961796,
+      "deployed_velocity_rmse": 0.0029355579837898973,
+      "free": [
+        "gain",
+        "frequency",
+        "damping",
+        "delay"
+      ],
+      "frequency": 18.70969249359289,
+      "frequency_hz": 18.70969249359289,
+      "gain": 0.9999578222474412,
+      "iterations": 252,
+      "success": true,
+      "velocity_rmse": 0.0017957661854870258
+    },
+    "delay only": {
+      "damping": 0.25,
+      "delay": -0.4225000000000003,
+      "delay_ms": -2.1125000000000016,
+      "delay_samples": -0.4225000000000003,
+      "deployed_velocity_rmse": 0.0029355579837898973,
+      "free": [
+        "delay"
+      ],
+      "frequency": 20.61,
+      "frequency_hz": 20.61,
+      "gain": 1.0,
+      "iterations": 22,
+      "success": true,
+      "velocity_rmse": 0.0018431751152453754
+    }
+  },
+  "trials": 18,
+  "world_target": [
+    -0.5807786407136238,
+    0.13391028824282855,
+    1.657504329371747,
+    -0.0004199938276130043,
+    0.7306822112671122,
+    -0.001140494619087736,
+    0.6827166535357196
+  ]
+}

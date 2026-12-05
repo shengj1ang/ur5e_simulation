@@ -131,7 +131,8 @@ POST_ROLL = 3.0         # long enough to measure how long recovery takes
 SETTLE = 2.0
 GROUPS = ("none", "deployed", "aligned", "learned",
           "truth", "learned_centred", "deployed_lead")
-ACCELERATION_GROUPS = ("accel_ridge", "accel_mlp", "accel_timed")
+ACCELERATION_GROUPS = ("accel_ridge", "accel_mlp", "accel_timed", "accel_mlp_original",
+                       "accel_mlp_wide")
 # The explicit route. Each one is a DynamicsResponse in place of BaseResponse,
 # so they go through the same command-shift and publish path as the fitted
 # filter; `dynamics_ridge` additionally carries the residual on top, which is
@@ -210,7 +211,48 @@ def generalization_conditions():
                              peak=profiles.tone_velocity(6.5, 0.30), seen="held-out frequency"),
         "holdout_reversal_075": dict(family="reversal", duration=9.0, half_period=0.75,
                                     peak=0.30, seen="held-out reversal timing"),
+        "holdout_multisine_311": dict(
+            family="multisine", duration=12.0, tones=(0.875, 1.375, 2.75, 4.625, 6.375, 7.625),
+            seed=311, peak=0.26, seen="held-out multisine spectrum and seed"),
+        "holdout_pulse_031": dict(family="pulse", duration=10.0, width=0.31, gap=1.16,
+                                  peak=0.24, seen="held-out pulse timing"),
     }
+
+
+def seed_study_conditions():
+    """Closed-loop profiles distinct from the training and offline test catalogues."""
+    multisines = []
+    profiles.add_seed_study_multisine(multisines, "test", (
+        (0.55, 1.10, 1.70, 2.60, 4.10), (0.80, 1.55, 2.90, 4.20, 6.40),
+        (1.25, 2.60, 4.75, 6.25, 7.55), (3.05, 4.15, 5.35, 6.55, 7.65),
+    ), 7101, (0.26,))
+    result = {f"seedstudy_multisine_{run['seed']}": dict(run, seen="new spectrum and phase seed")
+              for run in multisines}
+    result.update({
+        "seedstudy_single_1p15": dict(family="single", duration=8.0, frequency=1.15,
+                                     peak=profiles.tone_velocity(1.15, 0.27), seen="new frequency"),
+        "seedstudy_single_6p35": dict(family="single", duration=8.0, frequency=6.35,
+                                     peak=profiles.tone_velocity(6.35, 0.27), seen="new frequency"),
+        "seedstudy_pulse_023": dict(family="pulse", duration=8.0, width=0.23, gap=0.72,
+                                   peak=0.23, seen="new pulse timing"),
+        "seedstudy_pulse_049": dict(family="pulse", duration=8.0, width=0.49, gap=0.98,
+                                   peak=0.27, seen="new pulse timing"),
+    })
+    return result
+
+
+def multisine_seed_conditions(seeds):
+    """Cycle low, mixed and high spectra over supplied phase seeds."""
+    spectra = ((0.56, 0.92, 1.52, 2.36, 3.18),
+               (0.82, 1.67, 2.83, 4.61, 7.19),
+               (3.21, 4.37, 5.66, 6.83, 7.61))
+    result = {}
+    for index, seed in enumerate(seeds):
+        runs = []
+        spectrum = spectra[index % len(spectra)]
+        profiles.add_seed_study_multisine(runs, "test", (spectrum,), seed, (0.26,))
+        result[f"random_multisine_{seed}"] = dict(runs[0], seen="fresh phase seed and spectrum")
+    return result
 
 
 def waveform(condition):
@@ -629,33 +671,42 @@ class Trial:
                     base=base, tip=tip, published=published, measured=measured)
 
 
-def start_controllers(hold, pose):
-    config = Path(rospkg.RosPack().get_path("sim_bringup")) / "config" / ("%s.yaml" % GANTRY)
-    for content, namespace in rosparam.load_file(str(config)):
-        rosparam.upload_params(namespace, content)
-    rospy.wait_for_service("/controller_manager/load_controller", timeout=180.0)
-    load = rospy.ServiceProxy("/controller_manager/load_controller", LoadController)
-    switch = rospy.ServiceProxy("/controller_manager/switch_controller", SwitchController)
-    assert load(GANTRY).ok, "could not load %s" % GANTRY
-    assert switch([GANTRY], [], 2, False, 5.0).ok, "could not start %s" % GANTRY
-
-    client = actionlib.SimpleActionClient("/%s/follow_joint_trajectory" % TRAJECTORY,
-                                          FollowJointTrajectoryAction)
-    assert client.wait_for_server(rospy.Duration(90)), "no trajectory action server"
+def move_arm_to_pose(client, pose, duration=4.0):
     goal = FollowJointTrajectoryGoal()
     goal.trajectory.joint_names = ARM_JOINTS
     goal.trajectory.points = [JointTrajectoryPoint(positions=pose_positions(pose),
-                                                   time_from_start=rospy.Duration(4.0))]
+                                                   time_from_start=rospy.Duration(duration))]
     goal.goal_time_tolerance = rospy.Duration(3.0)
     client.send_goal(goal)
     assert client.wait_for_result(rospy.Duration(25.0)), "arm did not reach %s" % pose
-    assert switch([ARM], [TRAJECTORY], 2, False, 5.0).ok, "could not start %s" % ARM
-    rospy.sleep(1.5)
 
+
+def hold_current_pose(hold):
     state = rospy.wait_for_message("/%s/ee_state" % ARM, Odometry, timeout=30)
     target = PoseStamped(header=state.header, pose=state.pose.pose)
     target.header.frame_id = "pid"
     hold.publish(target)
+
+
+def start_controllers(hold, pose, manage_gantry=True):
+    rospy.wait_for_service("/controller_manager/load_controller", timeout=180.0)
+    switch = rospy.ServiceProxy("/controller_manager/switch_controller", SwitchController)
+    if manage_gantry:
+        config = Path(rospkg.RosPack().get_path("sim_bringup")) / "config" / ("%s.yaml" % GANTRY)
+        for content, namespace in rosparam.load_file(str(config)):
+            rosparam.upload_params(namespace, content)
+        load = rospy.ServiceProxy("/controller_manager/load_controller", LoadController)
+        assert load(GANTRY).ok, "could not load %s" % GANTRY
+        assert switch([GANTRY], [], 2, False, 5.0).ok, "could not start %s" % GANTRY
+
+    client = actionlib.SimpleActionClient("/%s/follow_joint_trajectory" % TRAJECTORY,
+                                          FollowJointTrajectoryAction)
+    assert client.wait_for_server(rospy.Duration(90)), "no trajectory action server"
+    move_arm_to_pose(client, pose)
+    assert switch([ARM], [TRAJECTORY], 2, False, 5.0).ok, "could not start %s" % ARM
+    rospy.sleep(1.5)
+
+    hold_current_pose(hold)
     rospy.sleep(SETTLE)
     rospy.loginfo("holding the world target set from the %s pose", pose)
 
@@ -688,9 +739,14 @@ def main():
     parser.add_argument("out")
     parser.add_argument("--models", default=str(Path(__file__).resolve().parent / "results"))
     parser.add_argument("--repeats", type=int, default=5)
-    parser.add_argument("--conditions", default="")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--conditions", default="")
+    selection.add_argument("--multisine-seeds", type=int, nargs="+",
+                           help="phase seeds for a paired multisine sweep")
     parser.add_argument("--groups", default=",".join(GROUPS))
     parser.add_argument("--pose", default=DEFAULT_POSE)
+    parser.add_argument("--balance-conditions", action="store_true",
+                        help="rotate group order and phase slot between conditions as well as repeats")
     parser.add_argument("--max-update-rate", type=float, default=0.0,
                         help="physics steps per second; below 1/time_step this "
                              "slows the simulation down. 0 leaves it alone. "
@@ -704,8 +760,14 @@ def main():
     out = Path(args.out)
     (out / "trials").mkdir(parents=True, exist_ok=True)
     catalogue = conditions()
+    if args.multisine_seeds:
+        seeds = args.multisine_seeds
+        if len(set(seeds)) != len(seeds) or any(not 0 <= seed < 2**32 for seed in seeds):
+            parser.error("multisine seeds must be distinct unsigned 32-bit integers")
+        catalogue = multisine_seed_conditions(seeds)
     if args.conditions:
         catalogue.update(generalization_conditions())
+        catalogue.update(seed_study_conditions())
         requested = args.conditions.split(",")
         unknown = set(requested).difference(catalogue)
         if unknown:
@@ -787,16 +849,17 @@ def main():
     total = len(catalogue) * len(groups) * args.repeats
     done = 0
     for repeat in range(args.repeats):
-        for name, condition in catalogue.items():
+        for index, (name, condition) in enumerate(catalogue.items()):
+            pair_index = repeat * len(catalogue) + index if args.balance_conditions else repeat
             # Rotate the group order every repetition, so no group always runs
             # first and inherits the same settled state.
-            order = [groups[(i + repeat) % len(groups)] for i in range(len(groups))]
+            order = [groups[(i + pair_index) % len(groups)] for i in range(len(groups))]
             # One phase slot per repetition, shared by every group in it. The
             # pair is then two runs that meet the control loops identically,
             # which is what makes the difference between them readable; across
             # repetitions the slot walks the 40 ms frame, so the answer is not
             # specific to one phase.
-            slot = (repeat * 8) % 40
+            slot = (pair_index * 8) % 40
             for group in order:
                 label = "%s__%s__r%d" % (name, group, repeat)
                 directory = out / "trials" / label
@@ -874,7 +937,7 @@ def main():
         json.dump(dict(groups=groups, repeats=args.repeats,
                        conditions={k: {a: b for a, b in v.items()}
                                    for k, v in catalogue.items()},
-                       pose=args.pose, rate_hz=RATE,
+                       pose=args.pose, rate_hz=RATE, balance_conditions=args.balance_conditions,
                        max_update_rate=args.max_update_rate,
                        base_imu=measured is not None,
                        base_imu_low_pass_hz=IMU_LOW_PASS_HZ,

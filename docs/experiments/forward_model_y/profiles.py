@@ -291,6 +291,92 @@ def command(run, rate=RATE):
     return t, WAVEFORMS[run["family"]](t, **parameters)
 
 
+def augmentation_catalogue():
+    """Two additions to the original training split, each with 12 new runs."""
+    spectra_by_batch = (
+        ((0.5, 1.0, 1.5, 2.0, 3.0), (0.75, 1.75, 3.5, 5.5, 7.5),
+         (3.0, 4.0, 5.0, 6.0, 8.0), (0.5, 1.25, 3.0, 4.5, 6.0, 8.0)),
+        ((0.625, 1.125, 1.875, 2.25, 3.25), (1.0, 2.0, 3.75, 5.25, 7.0),
+         (3.5, 4.25, 5.75, 7.25, 8.0), (0.75, 1.5, 3.25, 4.75, 6.0, 7.75)),
+    )
+    pulses_by_batch = (
+        ((0.18, 0.07, 0.9), (0.18, 0.22, 1.25), (0.42, 0.12, 1.1), (0.42, 0.26, 1.35)),
+        ((0.24, 0.09, 1.0), (0.24, 0.24, 1.35), (0.54, 0.14, 0.95), (0.54, 0.28, 1.45)),
+    )
+    runs = []
+    for batch, (spectra, pulses) in enumerate(zip(spectra_by_batch, pulses_by_batch), start=1):
+        for index, tones in enumerate(spectra):
+            for level, peak in enumerate((0.085, 0.18)):
+                run = dict(run=f"aug{batch}_multisine_{index + 1}_{level + 1}",
+                           family="multisine", split="train", holdout="", duration=12.0,
+                           tones=tones, seed=100*batch + 2*index + level + 1, peak=peak)
+                t, v = command(run)
+                max_accel = float(np.max(np.abs(np.diff(v) / np.diff(t))))
+                run["peak"] *= min(1.0, 0.99 * PEAK_ACCELERATION / max_accel)
+                runs.append(run)
+        for index, (width, peak, gap) in enumerate(pulses, start=1):
+            runs.append(dict(run=f"aug{batch}_pulse_{index}", family="pulse", split="train",
+                             holdout="", duration=10.0, width=width, peak=peak, gap=gap))
+    return runs
+
+
+def add_seed_study_multisine(runs, split, spectra, first_seed, peaks):
+    for spectrum in spectra:
+        for requested in peaks:
+            index = len(runs) + 1
+            run = dict(run=f"seedstudy_{index:02d}_multisine_{split}", family="multisine",
+                       split=split, holdout="fresh_spectrum" if split == "test" else "",
+                       duration=10.0, tones=spectrum, seed=first_seed, peak=requested)
+            t, v = command(run)
+            acceleration = np.max(np.abs(np.diff(v) / np.diff(t)))
+            run["peak"] *= min(1.0, 0.99 * PEAK_ACCELERATION / acceleration)
+            runs.append(run)
+            first_seed += 1
+
+
+def seed_study_catalogue():
+    """New training runs, validation profiles and independent test profiles."""
+    runs = []
+    add_seed_study_multisine(runs, "train", (
+        (0.50, 0.75, 1.25, 1.75, 2.25), (0.75, 1.50, 2.25, 3.00, 3.75),
+        (1.25, 2.75, 4.25, 5.75, 7.25), (3.25, 4.50, 5.25, 6.50, 7.75),
+        (0.50, 2.25, 3.75, 5.50, 8.00), (1.00, 1.75, 3.25, 4.75, 7.00),
+        (0.625, 1.875, 3.125, 5.625, 7.875), (0.875, 2.125, 3.375, 5.125, 6.875),
+    ), 4101, (0.09, 0.18, 0.27))
+    add_seed_study_multisine(runs, "val", (
+        (0.70, 1.40, 2.80, 4.20, 5.60), (1.10, 2.20, 3.30, 5.40, 7.70),
+    ), 5101, (0.13, 0.23))
+    add_seed_study_multisine(runs, "test", (
+        (0.60, 1.20, 1.80, 2.65, 3.40), (0.90, 2.35, 3.65, 5.65, 7.35),
+        (3.15, 4.45, 5.50, 6.70, 7.85),
+    ), 6101, (0.15, 0.26))
+
+    singles = {
+        "train": ((0.65, .17), (0.90, .26), (1.35, .21), (2.20, .27),
+                  (3.20, .24), (4.30, .20), (5.75, .18), (7.60, .18)),
+        "val": ((1.60, .21), (5.15, .24)),
+        "test": ((1.85, .21), (4.85, .24), (7.05, .24)),
+    }
+    pulses = {
+        "train": ((.14, .10, .65), (.20, .24, 1.40), (.26, .14, .75), (.34, .25, 1.05),
+                  (.39, .18, .82), (.47, .29, 1.11), (.58, .23, .93), (.63, .29, 1.32)),
+        "val": ((.27, .21, .86), (.52, .25, .93)),
+        "test": ((.17, .23, .83), (.36, .24, 1.00), (.61, .25, 1.15)),
+    }
+    for split in ("train", "val", "test"):
+        for frequency, peak in singles[split]:
+            runs.append(dict(run=f"seedstudy_{len(runs)+1:02d}_single_{split}", family="single",
+                             split=split, holdout="fresh_frequency" if split == "test" else "",
+                             duration=8.0, frequency=frequency, peak=tone_velocity(frequency, peak)))
+        for width, peak, gap in pulses[split]:
+            runs.append(dict(run=f"seedstudy_{len(runs)+1:02d}_pulse_{split}", family="pulse",
+                             split=split, holdout="fresh_pulse" if split == "test" else "",
+                             duration=8.0, width=width, peak=peak, gap=gap))
+    # Interleave splits and profiles so they do not inherit different session phases.
+    order = np.random.default_rng(421).permutation(len(runs))
+    return [runs[index] for index in order]
+
+
 def describe(run):
     keys = [k for k in ("peak", "frequency", "half_period", "width", "seed",
                         "first", "last", "segments") if k in run]

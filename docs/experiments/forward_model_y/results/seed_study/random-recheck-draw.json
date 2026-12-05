@@ -1,0 +1,17 @@
+{
+  "phase_seeds": [
+    362281008,
+    4241298223,
+    4264882506,
+    81134976,
+    3630840298,
+    1689051655
+  ],
+  "drawn_at_unix": 1796459795.8448174,
+  "generator": "random.SystemRandom().sample, without replacement",
+  "models_sha256": {
+    "model_accel_mlp.json": "bab8653992ae2f5d96613fc179f8ddf8fcdddfb2a77ff8c436625d34b3982fcf",
+    "model_accel_mlp_wide.json": "f7eac1a0de0faf4e070936027c2026d625f3818ce54aef94f73b236b34a3c34a",
+    "model_accel_ridge.json": "27d120c70fd9b7890f47fbcec05f81cd92406cb0308301032cd89d49514cd864"
+  }
+}
