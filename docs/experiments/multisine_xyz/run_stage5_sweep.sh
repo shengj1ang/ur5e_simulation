@@ -122,6 +122,9 @@ for seed in "${seeds[@]}"; do
         if [[ -n ${UR5E_STAGE5_RECOVER_HOLD:-} ]]; then
             extra+=(--recover-hold "$UR5E_STAGE5_RECOVER_HOLD")
         fi
+        if [[ -n ${UR5E_STAGE5_RECOVER_WINDOW:-} ]]; then
+            extra+=(--recover-window "$UR5E_STAGE5_RECOVER_WINDOW")
+        fi
         say "seed $seed mode $mode starting"
         if bash "$here/run_stage5_batch.sh" "$block" "$mode" "$manifest" "${extra[@]}"; then
             say "seed $seed mode $mode ok"

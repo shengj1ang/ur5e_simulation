@@ -11,6 +11,10 @@ run. It is a paired experiment: 19 conditions x 3 seeds x 3 modes, every mode of
 `(seed, case)` triple driven by the same waveform file, the same scoring window and the
 same stimulus.
 
+The [steady recovery follow-up](rotation_gate.md#steady-recovery-follow-up) adds
+post-disturbance recovery measurement and a separate paired rerun of the
+quarantined `29185063/trans_xyz_phase` condition.
+
 This document covers **three sweeps of the same grid**, and only the third should be quoted.
 
 1. **Sweep 1** ran the grid as designed. Diagnosing it turned up two confounds: a 23 mm

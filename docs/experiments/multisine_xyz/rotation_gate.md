@@ -240,10 +240,10 @@ And where it costs, also 3/3 `degraded`: `pulse_rot` `y_rms` +51.3 %, `rz_rms`
 
 ## Settling
 
-Time after the stimulus stops for tip position error to re-enter 6 mm and hold for
-0.5 s. Pulse cases only: a steady case's scored window *is* its hold, so its
-disturbance never stops inside the window and the column is blank - which is not
-zero. 6 mm clears every variant's quiet floor; a tighter tolerance measures the
+The original gate sweep measured how long tip position error took to re-enter
+6 mm and hold for 0.5 s after the stimulus stopped. It scored recovery only for
+pulses. The [steady recovery follow-up](#steady-recovery-follow-up) records a
+separate post-disturbance window. 6 mm clears every variant's quiet floor; a tighter tolerance measures the
 floor instead of the recovery, because `zero` peaks at 2.4 mm under `legacy` and
 4.6 mm under `six_dof`.
 
@@ -266,13 +266,109 @@ fraction on this case is a function of the block, per failure 4 below; the torqu
 reduction is the part that holds across both. This is the one accuracy-side result
 here that is resolved and has a mechanism that survives both runs.
 
-At several tolerances, to show it is not an artefact of choosing 6 mm - `six_dof`
-never settles at 3, 4, 5 or 6 mm, while the gated variant settles from 5 mm up:
+In the development block alone, the raw trace gives the following sensitivity
+to tolerance. These values use seed 60241 from `gate_fix_dev`. The three-seed
+table above uses the separate `gate_holdout` block, in which all three original
+`six_dof` runs recovered at 6 mm. The average change from 83 ms to 5 ms in that
+block is driven mainly by seed 7310411 (235 ms to 7 ms).
 
 | variant | <3 mm | <4 mm | <5 mm | <6 mm | <8 mm |
 |---|---|---|---|---|---|
 | `six_dof` | never | never | never | never | 0.01 |
 | `six_dof_gated` | never | 1.24 | 0.02 | 0.02 | 0.02 |
+
+## Steady recovery follow-up
+
+`verify_stage5_batch.py` now uses a separate observation window starting at
+the first stamped stimulus sample plus the manifest's full `stimulus_duration`,
+including the ramp-down. Steady-case RMS still uses the original six-second
+scoring window. Gazebo continues in Cartesian hold before re-homing or starting
+the next case, and the raw traces include both windows.
+
+The default observes 2 s of simulation time and reports the first sample of a
+continuous 0.5 s interval below 6 mm of tip position error. A fully observed
+window without such an interval is `timeout`. A missing portion of the pose
+trace or a gap over 100 ms gives `incomplete` and fails the case check. The
+zero-command reference is `not_applicable`. The tolerance, hold and window
+are configurable through `UR5E_STAGE5_RECOVER_TOLERANCE`,
+`UR5E_STAGE5_RECOVER_HOLD` and `UR5E_STAGE5_RECOVER_WINDOW`.
+Recomputing recovery from the 30 archived pulse traces in `gate_holdout`
+produced the same recovery times as their original summaries.
+
+Run the steady cases from the gate matrix in the ROS/Gazebo workspace.
+
+```bash
+UR5E_STAGE5_RAMP=1.5 UR5E_STAGE5_ROTATION_GAIN=0.25 \
+bash docs/experiments/multisine_xyz/run_stage5_sweep.sh \
+  ~/ur5e_sim_ws/experiment_results/gate_steady_recovery_20261204 \
+  --seeds 60241 7310411 29185063 \
+  --modes off legacy six_dof six_dof_gated six_dof_tuned \
+  --cases trans_xyz mixed mixed_low mixed_high rpy
+```
+
+Run the quarantined Stage 5 phase condition in its own block using the
+original seed, PID profile and three controller modes.
+
+```bash
+UR5E_STAGE5_RAMP=1.5 bash docs/experiments/multisine_xyz/run_stage5_sweep.sh \
+  ~/ur5e_sim_ws/experiment_results/stage5_phase_recovery_20261204 \
+  --seeds 29185063 --modes off legacy six_dof --cases trans_xyz_phase
+```
+
+Run `analyze_stage5.py` on either result directory to write paired results.
+`recover_status_<variant>` records the outcome alongside the recovery time.
+
+The steady comparison yielded **75 eligible observations** across five cases,
+five modes and three seeds. Of those, 56 recovered within the window and 19
+timed out. Each cell below gives recoveries out of three and the mean time
+among recovered runs. The 50 Hz pose stream resolves intervals of roughly
+20 ms. Differences within one sample should be treated as first-sample recovery.
+
+| Case | `off` | `legacy` | `six_dof` | `six_dof_gated` | `six_dof_tuned` |
+|---|---:|---:|---:|---:|---:|
+| `trans_xyz` | 3/3 · 8 ms | 3/3 · 7 ms | 3/3 · 17 ms | 3/3 · 6 ms | 3/3 · 9 ms |
+| `mixed` | 3/3 · 12 ms | 3/3 · 129 ms | 3/3 · 260 ms | 3/3 · 6 ms | 3/3 · 14 ms |
+| `mixed_low` | 2/3 · 519 ms | 1/3 · 17 ms | 3/3 · 393 ms | 3/3 · 196 ms | 2/3 · 406 ms |
+| `mixed_high` | 0/3 | 0/3 | 0/3 | 0/3 | 0/3 |
+| `rpy` | 3/3 · 15 ms | 3/3 · 9 ms | 3/3 · 11 ms | 3/3 · 8 ms | 3/3 · 5 ms |
+
+For nominal `mixed`, most of the difference between the measured and commanded
+gates comes from seed 7310411 (751 ms to 1 ms). Both other seeds recovered on
+the first sample under both gates. In `mixed_low`, the commanded gate shortened
+recovery by about 0.29 and 0.30 s on the two seeds that took more than one
+sample to recover under the measured gate. The tuned gain timed out on one of
+those seeds. All 15 `mixed_high` observations timed out.
+
+In the main block for seed 29185063, `legacy/rpy` failed the pre-case check
+because the base was still moving after `mixed_high`. All five `rpy` modes for
+that seed were repeated as single-case runs from fresh instances. All passed,
+with the same waveform SHA-256 as the original block. The result table uses the
+full rerun group. The [verified CSV](stage5-recovery-results.csv) preserves all
+83 observations from both follow-ups, including the five rows from the original
+`rpy` group, and marks the 78 used for comparison with `included_for_comparison=1`.
+The `trace` column is relative to `~/ur5e_sim_ws/experiment_results` on the VM.
+
+```bash
+UR5E_STAGE5_RAMP=1.5 UR5E_STAGE5_ROTATION_GAIN=0.25 \
+bash docs/experiments/multisine_xyz/run_stage5_sweep.sh \
+  ~/ur5e_sim_ws/experiment_results/gate_steady_recovery_retries_20261204/29185063-rpy \
+  --seeds 29185063 --modes off legacy six_dof six_dof_gated six_dof_tuned --cases rpy
+```
+
+The `trans_xyz_phase` rerun used the archived waveform SHA-256 and the same PID
+profile in all three modes. All three passed the pre-case check. The fitted
+pre-case base rate was at most 2.19 mrad/s, below the 12 mrad/s limit. Each mode
+latched its own target at handover as in Stage 5.
+
+| Mode | Position RMS (mm) | Orientation RMS (mrad) | Position recovery |
+|---|---:|---:|---:|
+| `off` | 7.690 | 7.756 | first sampled within 9 ms |
+| `legacy` | 7.648 | 7.669 | first sampled at the window start |
+| `six_dof` | 7.382 | 7.007 | first sampled within 3 ms |
+
+The three times are within one nominal 50 Hz pose sample and are reported as
+first-sample recoveries. This is one paired rerun from fresh Gazebo instances.
+The archived full sweep and its training split retain the original quarantine.
 
 ## Resolving power
 

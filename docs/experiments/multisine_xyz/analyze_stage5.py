@@ -90,6 +90,9 @@ COMPARISONS = (
 # The metrics the Stage 5 brief asks to be reported, in reporting order. The
 # first two are Stage 4's columns under Stage 4's names, so its table can be
 # read straight against this one.
+RECOVERY_METRICS = ('recover_s', 'recover_entered_s', 'recover_residual_mm')
+RECOVERY_SETTINGS = ('recover_tolerance_mm', 'recover_hold_s', 'recover_window_s')
+
 FEATURED = (
     'xyz_rms_mm', 'xyz_peak_mm',
     'x_rms_mm', 'y_rms_mm', 'z_rms_mm',
@@ -101,11 +104,9 @@ FEATURED = (
     'tip_rate_rms_mrad_s', 'joint_speed_rms_rad_s',
     'applied_rms_nm', 'applied_peak_nm', 'offset_rms_mrad', 'offset_peak_mrad',
     'joint_effort_rms_nm', 'command_rate_rms_rad_s',
-    # Pulse cases only. Blank on a steady case, where the stimulus is still
-    # running when the scored window closes - see the recovery block in
-    # verify_stage5_batch.py - and a blank is carried through as 'no data'
-    # rather than averaged as a zero.
-    'recover_s', 'recover_entered_s', 'recover_residual_mm',
+    # A non-recovery or missing measurement stays blank rather than becoming
+    # a zero-second recovery. The paired rows retain the per-variant status.
+    *RECOVERY_METRICS,
 )
 
 # Must agree across the three modes of a block for the triple to be a pair.
@@ -258,6 +259,16 @@ def pair(runs, variants=MODES):
                                          else max(held) - min(held))
             row['max_unrest_decay'] = ('' if any(d is None for d in decays)
                                        else max(decays))
+            recovery_settings = {
+                mode: tuple(number(cells[mode].get(key)) for key in RECOVERY_SETTINGS)
+                for mode in present
+            }
+            for mode in variants:
+                row['recover_status_' + mode] = cells.get(mode, {}).get('recover_status', '')
+            for index, key in enumerate(RECOVERY_SETTINGS):
+                values = {settings[index] for settings in recovery_settings.values()}
+                value = next(iter(values)) if len(values) == 1 else None
+                row[key] = '' if value is None else value
             for metric in FEATURED:
                 values = {mode: number(cells[mode].get(metric)) for mode in present}
                 for mode in variants:
@@ -267,8 +278,11 @@ def pair(runs, variants=MODES):
                     if a not in variants or b not in variants:
                         continue
                     first, second = values.get(a), values.get(b)
-                    row['%s_%s' % (metric, label)] = (
-                        '' if first is None or second is None else first - second)
+                    comparable = (metric not in RECOVERY_METRICS
+                                  or recovery_settings.get(a) == recovery_settings.get(b))
+                    row['%s_%s' % (metric, label)] = (first - second if comparable
+                                                      and first is not None and second is not None
+                                                      else '')
             rows.append(row)
     return rows, dropped
 
@@ -302,10 +316,11 @@ def summarise(paired, factor, variants=MODES):
                 out['zero_' + mode] = float(np.mean(floor)) if floor else ''
 
             for label, prefix, _, baseline_mode in COMPARISONS:
-                if '%s_%s' % (metric, label) not in (entries[0] if entries else {}):
+                delta_key = '%s_%s' % (metric, label)
+                if delta_key not in entries[0]:
                     continue
-                deltas = [row['%s_%s' % (metric, label)] for row in entries]
-                deltas = [value for value in deltas if value != '']
+                comparisons = [row for row in entries if row[delta_key] != '']
+                deltas = [row[delta_key] for row in comparisons]
                 if not deltas:
                     out.update({prefix + '_mean': '', prefix + '_pct': '',
                                 prefix + '_sem': '', prefix + '_agree': '',
@@ -316,6 +331,9 @@ def summarise(paired, factor, variants=MODES):
                 sem = (float(np.std(deltas, ddof=1)/np.sqrt(len(deltas)))
                        if len(deltas) > 1 else float('nan'))
                 baseline = means.get(baseline_mode, '')
+                if metric in RECOVERY_METRICS:
+                    baseline = float(np.mean([row['%s_%s' % (metric, baseline_mode)]
+                                              for row in comparisons]))
                 agree = int(np.sum(np.sign(deltas) == np.sign(mean))) if mean else len(deltas)
                 if agree < len(deltas):
                     verdict = 'unresolved'

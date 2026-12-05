@@ -181,22 +181,6 @@ def stage4():
     return module
 
 
-def grid_module():
-    """`cases_stage5`, for constants the manifest does not carry.
-
-    The pulse's length is one of them: the manifest records the scoring window
-    but not how much of it is stimulus, and the recovery metric needs to know
-    where the stimulus stopped. Importing beats repeating the number here,
-    which would silently stop matching if PULSE were retuned.
-    """
-    path = Path(__file__).resolve().parent/'cases_stage5.py'
-    spec = importlib.util.spec_from_file_location('cases_stage5', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-GRID = grid_module()
 HELPERS = stage4()
 srdf_pose = HELPERS.srdf_pose
 peak = HELPERS.peak
@@ -211,6 +195,39 @@ def rms(values):
     if values.size == 0:
         return 0.0
     return float(np.sqrt(np.mean(values**2)))
+
+
+def recovery_metrics(times, errors_mm, start, end, tolerance_mm, hold_s):
+    """Find the first in-tolerance sample backed by a full steady interval."""
+    result = dict(recover_status='not_applicable', recover_s='',
+                  recover_entered_s='', recover_residual_mm='')
+    if start is None:
+        return result
+
+    post = (times >= start) & (times < end)
+    times, errors_mm = times[post], errors_mm[post]
+    # Ground-truth pose normally arrives at 50 Hz. Allow short drops but
+    # distinguish a missing trace or a longer gap from a measured timeout.
+    steps = np.diff(np.r_[start, times, end])
+    if (not len(times) or not np.all(np.isfinite(errors_mm))
+            or np.any(steps < 0.0) or np.any(steps > 0.10)):
+        result['recover_status'] = 'incomplete'
+        return result
+
+    result.update(recover_status='timeout', recover_residual_mm=float(errors_mm[-1]))
+    inside_since = None
+    for time, error in zip(times, errors_mm):
+        if error >= tolerance_mm:
+            inside_since = None
+            continue
+        if inside_since is None:
+            inside_since = time
+        if result['recover_entered_s'] == '':
+            result['recover_entered_s'] = float(time - start)
+        if time - inside_since >= hold_s - 1e-9:
+            result.update(recover_status='recovered', recover_s=float(inside_since - start))
+            break
+    return result
 
 
 def norm_rms(rows):
@@ -705,7 +722,7 @@ def main():
     parser.add_argument('--expect-gain', type=float,
                         help='fail unless the controller reports this inertia_rotation_gain')
     parser.add_argument('--recover-tolerance', type=float, default=6.0,
-                        help='mm of tip position error the pulse must come back '
+                        help='mm of tip position error the arm must come back '
                              'inside to count as recovered. It has to clear the '
                              'quiet floor of EVERY variant in the comparison, or '
                              'the comparison measures the floor instead of the '
@@ -719,6 +736,8 @@ def main():
                              'tolerance can be recomputed without re-running.')
     parser.add_argument('--recover-hold', type=float, default=0.5,
                         help='s the tip must stay inside the tolerance for')
+    parser.add_argument('--recover-window', type=float, default=2.0,
+                        help='s to observe the tip after the waveform ramp-down ends')
     parser.add_argument('--cases', nargs='+', help='a subset of the manifest, in manifest order')
     parser.add_argument('--shared', type=Path,
                         help='another run conditions, to record and optionally hold')
@@ -775,6 +794,11 @@ def main():
     parser.add_argument('--quiesce-tolerance', type=float, default=5e-4,
                         help='rad of peak-to-peak base attitude that counts as quiet')
     arguments = parser.parse_args()
+    if not (np.isfinite(arguments.recover_tolerance) and arguments.recover_tolerance > 0.0
+            and np.isfinite(arguments.recover_hold)
+            and np.isfinite(arguments.recover_window)
+            and 0.0 < arguments.recover_hold < arguments.recover_window):
+        parser.error('recovery requires a positive tolerance and 0 < hold < window, all finite')
     out = arguments.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     manifest, by_name = load_manifest(arguments.manifest)
@@ -1082,6 +1106,8 @@ def run_case(case, arguments, out, package, mode, variant, groups,
     wall_start = time.monotonic()
     first_stamp = rospy.Time.now().to_sec()
 
+    stimulus_t0 = None
+    stimulus_end = None
     if not case['config_file']:
         # `zero`: no disturbance node at all, so there is no stamped stimulus
         # to key the window to. Start it a second in, as Stage 4 did.
@@ -1097,18 +1123,23 @@ def run_case(case, arguments, out, package, mode, variant, groups,
                             'six_dof_gantry:=true', 'config:=' + str(config)],
                            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
         assert len(stimulus) > indices[4], (name, 'missing stamped input')
-        begin = stimulus[indices[4]] + case['score_start']
+        stimulus_t0 = stimulus[indices[4]]
+        begin = stimulus_t0 + case['score_start']
+        stimulus_end = stimulus_t0 + case['stimulus_duration']
     end = begin + case['score_duration']
+    recovery_end = None if stimulus_end is None else stimulus_end + arguments.recover_window
     # Stage 6 regenerates the commanded waveform from the manifest, which is
     # deterministic in the seed, and needs the stamp its first sample went out
     # on to lay it against the measured trace. Recording the window too means
     # a re-windowing does not have to re-derive it from score_start.
     preflight.update(
-        stimulus_t0=(stimulus[indices[4]] if case['config_file'] else ''),
+        stimulus_t0=stimulus_t0 if stimulus_t0 is not None else '',
         window_begin=begin, window_end=end)
-    # The pulse is scored past the end of its own stimulus, so the launch
-    # returning is not enough: hold until the window has actually elapsed.
-    while not rospy.is_shutdown() and rospy.Time.now().to_sec() < end + 0.25:
+    # Take measurements before re-homing or starting the next case. Keep the
+    # original scoring window for disturbance RMS and the independent window
+    # after the complete waveform (including its ramp-down) for recovery.
+    record_end = max(end, recovery_end) if recovery_end is not None else end
+    while not rospy.is_shutdown() and rospy.Time.now().to_sec() < record_end + 0.25:
         rospy.sleep(0.05)
     elapsed = time.monotonic() - wall_start
 
@@ -1157,44 +1188,14 @@ def run_case(case, arguments, out, package, mode, variant, groups,
     command_rate = (np.diff(final, axis=0)[good].T/steps[good]).T if good.any() else np.zeros((1, 6))
     clips = np.asarray([row.torque_clip_count for row in diag], dtype=float)
 
-    # How long after the stimulus stops the tip takes to get back inside
-    # tolerance and stay there.
-    #
-    # Only a pulse can answer this. A steady case's scored window IS its hold -
-    # cases_stage5.STEADY scores 6 s of a 6 s hold - so its disturbance is
-    # still running when the window closes and there is no recovery inside it
-    # to measure. A pulse is 1 s of excursion followed by 2 s of recovery, all
-    # of it scored. For a steady case both columns are blank, which is not the
-    # same as zero.
-    #
-    # `recover_s` is measured from the end of the stimulus, and is blank when
-    # the tip never holds the tolerance for recover_hold within the window -
-    # including when it never enters it at all. `recover_residual_mm`, the
-    # error at the window's last sample, is always reported, so a blank
-    # recovery time still has a number beside it saying how far out it ended.
-    recover_s = ''
-    recover_residual_mm = ''
-    recover_entered_s = ''
-    if case['kind'] == 'pulse':
-        ee_stamps = np.asarray([stamp(msg) for msg in ee])
-        stimulus_end = begin + GRID.PULSE_TOTAL
-        magnitude = np.linalg.norm(p_error, axis=1)*1000
-        after = ee_stamps >= stimulus_end
-        if after.any():
-            times, values = ee_stamps[after], magnitude[after]
-            recover_residual_mm = float(values[-1])
-            inside = values < arguments.recover_tolerance
-            if inside.any():
-                recover_entered_s = float(times[inside][0] - stimulus_end)
-            for i in range(len(times)):
-                if not inside[i]:
-                    continue
-                if times[-1] < times[i] + arguments.recover_hold:
-                    break        # not enough window left to prove it holds
-                window = (times >= times[i]) & (times <= times[i] + arguments.recover_hold)
-                if np.all(inside[window]):
-                    recover_s = float(times[i] - stimulus_end)
-                    break
+    raw_ee = samples[2]
+    ee_stamps = np.asarray([stamp(msg) for msg in raw_ee])
+    ee_positions = np.asarray([pose_vector(msg.pose.pose)[0] for msg in raw_ee])
+    recovery = recovery_metrics(ee_stamps, np.linalg.norm(ee_positions - target_p, axis=1)*1000,
+                                stimulus_end, recovery_end, arguments.recover_tolerance,
+                                arguments.recover_hold)
+    if recovery['recover_status'] == 'incomplete':
+        failures.append('%s/%s has incomplete end-effector recovery samples' % (variant, name))
 
     reasons = Counter(msg.status for msg in diag)
     row = dict(
@@ -1216,9 +1217,10 @@ def run_case(case, arguments, out, package, mode, variant, groups,
         y_peak_mm=float(np.max(np.abs(p_error[:, 1])))*1000,
         z_peak_mm=float(np.max(np.abs(p_error[:, 2])))*1000,
 
-        # Recovery after the stimulus stops. Pulse cases only - see above.
-        recover_s=recover_s, recover_entered_s=recover_entered_s,
-        recover_residual_mm=recover_residual_mm,
+        **recovery,
+        recover_begin_s=stimulus_end if stimulus_end is not None else '',
+        recover_end_s=recovery_end if recovery_end is not None else '',
+        recover_window_s=arguments.recover_window,
         recover_tolerance_mm=arguments.recover_tolerance,
         recover_hold_s=arguments.recover_hold,
 
@@ -1303,7 +1305,7 @@ def run_case(case, arguments, out, package, mode, variant, groups,
           % (variant, name, row['xyz_rms_mm'], row['orientation_rms_mrad'],
              ('%.3f mm' % row['cross_translation_rms_mm']) if cross_translation else '-',
              row['rotation_excited_pct'],
-             ('%.2f s' % row['recover_s']) if row['recover_s'] != '' else '-',
+             ('%.3f s' % row['recover_s']) if row['recover_s'] != '' else row['recover_status'],
              row['active_pct'], row['reasons']), flush=True)
 
     if mode == 'off' and row['applied_peak_nm'] > NEGLIGIBLE:
