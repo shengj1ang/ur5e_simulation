@@ -43,9 +43,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+model=()
+if [[ -n ${UR5E_STAGE4_MODEL:-} ]]; then
+    model+=("model:=$UR5E_STAGE4_MODEL")
+fi
 setsid roslaunch --sigint-timeout=3 --sigterm-timeout=2 \
     "$(rospack find sim_bringup)/launch/with_moveit_new.launch" \
-    gui:=false headless:=true six_dof_gantry:=true >"$out/bringup.log" 2>&1 &
+    gui:=false headless:=true six_dof_gantry:=true \
+    "joint_pid_gains:=${UR5E_STAGE4_JOINT_PID_GAINS:-true}" "${model[@]}" >"$out/bringup.log" 2>&1 &
 groups+=("$!")
 
 spawned=false
@@ -55,8 +60,8 @@ for _ in $(seq 90); do
     fi
     # The spawn service can time out while the queued entity is still being
     # installed. Verify the model through the running simulator itself.
-    if timeout 3 rosservice call /gazebo/get_model_state sim world 2>/dev/null |
-       grep -q '^success: True'; then
+    if timeout --kill-after=1 8 rosservice call /gazebo/get_model_state sim world \
+         >"$out/spawn-check.log" 2>&1 && grep -q '^success: True' "$out/spawn-check.log"; then
         spawned=true
         break
     fi
@@ -71,20 +76,44 @@ fi
 pid_package=$(rospack find sim_pid_control)
 pid_overrides=${UR5E_STAGE4_PID_OVERRIDES:-$pid_package/config/pid_params_6dof.yaml}
 cp "$pid_overrides" "$out/pid-overrides.yaml"
+if [[ -n ${UR5E_STAGE4_REFERENCE_PD_FILE:-} ]]; then
+    if [[ ${UR5E_STAGE4_JOINT_PID_GAINS:-true} != false ]]; then
+        echo "Reference PD coefficients require the direct-position servo" >&2
+        exit 2
+    fi
+    cp "$UR5E_STAGE4_REFERENCE_PD_FILE" "$out/reference-pd.yaml"
+    rosparam load "$out/reference-pd.yaml" /sim_cartesian_velocity_controller_sim/inertia_reference_pd
+fi
+gate=()
+if [[ -n ${UR5E_STAGE4_ROTATION_GATE:-} ]]; then
+    gate+=("rotation_gate:=$UR5E_STAGE4_ROTATION_GATE")
+fi
 setsid roslaunch --sigint-timeout=3 --sigterm-timeout=2 \
     "$pid_package/launch/pid_controller.launch" \
     "base_feedforward_mode:=$mode" \
+    "${gate[@]}" \
     "PID_OVERRIDES_FILE:=$out/pid-overrides.yaml" >"$out/pid.log" 2>&1 &
 groups+=("$!")
 # Both controllers have to be up: the trajectory one to drive the arm off its
-# singular spawn pose, the Cartesian one to take over afterwards.
+# singular spawn pose, the Cartesian one to take over afterwards. The feedback-
+# only comparison can use the kinematic servo, which has no inertia diagnostics.
+controllers_ready() {
+    rostopic info /arm_joint_controller/follow_joint_trajectory/goal >/dev/null 2>&1 || return 1
+    if [[ $mode == off ]]; then
+        local controllers
+        controllers=$(rosservice call /controller_manager/list_controllers) || return 1
+        [[ $controllers == *"sim_cartesian_velocity_controller_sim"* ]]
+    else
+        rostopic info /sim_cartesian_velocity_controller_sim/inertial_feedforward_state >/dev/null 2>&1
+    fi
+}
 for _ in $(seq 90); do
-    if rostopic info /arm_joint_controller/follow_joint_trajectory/goal >/dev/null 2>&1 &&
-       rostopic info /sim_cartesian_velocity_controller_sim/inertial_feedforward_state >/dev/null 2>&1; then
+    if controllers_ready; then
         break
     fi
     sleep 1
 done
-rostopic info /arm_joint_controller/follow_joint_trajectory/goal >/dev/null
+controllers_ready
 
-python3 "$(dirname "$0")/verify_six_dof_feedforward.py" "$out" --mode "$mode" "$@" 2>&1 | tee "$out/verify.log"
+verifier=${UR5E_STAGE4_VERIFIER:-$(dirname "$0")/verify_six_dof_feedforward.py}
+python3 "$verifier" "$out" --mode "$mode" "$@" 2>&1 | tee "$out/verify.log"

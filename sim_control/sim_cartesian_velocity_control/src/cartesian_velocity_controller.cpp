@@ -486,15 +486,32 @@ bool CartesianVelocityControllerSim::init(hardware_interface::PositionJointInter
     return true;
   }
 
-  // Match the actual Gazebo servo, even when the static compensation uses
-  // a separate stiffness setting. The inverse below is for PD with zero I.
+  // The inverse normally matches the actual Gazebo servo. A kinematic
+  // comparison can instead use reference coefficients to apply the same
+  // position offset without enabling a torque-producing arm servo.
+  const bool reference_pd = n.hasParam("inertia_reference_pd");
   for (const auto& joint : joint_handles_)
   {
-    const std::string gains = "/gazebo_ros_control/pid_gains/" + joint.getName();
+    const std::string servo_gains = "/gazebo_ros_control/pid_gains/" + joint.getName();
     double p = 0.0, d = 0.0, i = 0.0;
-    ros::param::get(gains + "/p", p);
-    ros::param::get(gains + "/d", d);
-    ros::param::get(gains + "/i", i);
+    if (reference_pd)
+    {
+      const std::string gains = "inertia_reference_pd/" + joint.getName();
+      if (ros::param::has(servo_gains) || !n.getParam(gains + "/p", p) ||
+          !n.getParam(gains + "/d", d) || !std::isfinite(p) || p <= 0.0 ||
+          !std::isfinite(d) || d < 0.0)
+      {
+        ROS_ERROR("Kinematic feedforward requires valid reference PD coefficients and no Gazebo arm PD for %s",
+                  joint.getName().c_str());
+        return false;
+      }
+    }
+    else
+    {
+      ros::param::get(servo_gains + "/p", p);
+      ros::param::get(servo_gains + "/d", d);
+      ros::param::get(servo_gains + "/i", i);
+    }
     if (!std::isfinite(p) || p <= 0.0 || !std::isfinite(d) || d < 0.0 || i != 0.0)
     {
       ROS_WARN("Inertia feedforward requires Gazebo PD gains with zero I for %s",
@@ -504,6 +521,8 @@ bool CartesianVelocityControllerSim::init(hardware_interface::PositionJointInter
     joint_proportional_gain_.push_back(p);
     joint_damping_.push_back(d);
   }
+  if (reference_pd)
+    ROS_INFO("Kinematic feedforward: applying offsets using reference PD coefficients");
 
   const unsigned int joints = kdl_chain_.getNrOfJoints();
   inertial_offset_.resize(joints);

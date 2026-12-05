@@ -1,0 +1,15 @@
+<launch>
+  <arg name="model"/>
+  <arg name="joint_pid_gains" default="true"/>
+  <include file="$(find sim_bringup)/launch/with_moveit_new.launch">
+    <arg name="gui" value="false"/>
+    <arg name="headless" value="true"/>
+    <arg name="six_dof_gantry" value="true"/>
+    <arg name="joint_pid_gains" value="$(arg joint_pid_gains)"/>
+    <arg name="model" value="$(find xacro)/xacro '$(arg model)' historical_base_feedback:=true"/>
+  </include>
+  <group>
+    <remap from="/base_pose_ground_truth" to="/historical/base_pose_ground_truth"/>
+    <include file="$(find sim_pid_control)/launch/pid_controller.launch"/>
+  </group>
+</launch>

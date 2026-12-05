@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<!-- Measure the prismatic stage before the gimbal. It has the same linear
+     motion as the common pivot, without the arm mount's rotational velocity. -->
+<robot name="sim" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="six_dof_gantry" default="true"/>
+  <xacro:arg name="base_pose_update_rate" default="200.0"/>
+  <xacro:arg name="historical_base_feedback" default="false"/>
+  <xacro:include filename="$(find sim_description)/urdf/xacro/main.xacro"/>
+  <gazebo>
+    <plugin name="combination_carriage_ground_truth" filename="libgazebo_ros_p3d.so">
+      <alwaysOn>true</alwaysOn>
+      <updateRate>200.0</updateRate>
+      <bodyName>z_axle</bodyName>
+      <topicName>feedforward_combinations/carriage</topicName>
+      <gaussianNoise>0.0</gaussianNoise>
+      <frameName>world</frameName>
+      <xyzOffsets>0 0 0</xyzOffsets>
+      <rpyOffsets>0 0 0</rpyOffsets>
+    </plugin>
+  </gazebo>
+  <xacro:if value="$(arg historical_base_feedback)">
+    <gazebo>
+      <plugin name="historical_base_ground_truth" filename="libgazebo_ros_p3d.so">
+        <alwaysOn>true</alwaysOn>
+        <updateRate>50.0</updateRate>
+        <bodyName>base_link</bodyName>
+        <topicName>historical/base_pose_ground_truth</topicName>
+        <gaussianNoise>0.0</gaussianNoise>
+        <frameName>world</frameName>
+        <xyzOffsets>0 0 0</xyzOffsets>
+        <rpyOffsets>0 0 0</rpyOffsets>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+</robot>

@@ -1,0 +1,9 @@
+# Virtual coefficients for the same torque-to-position mapping as the limited
+# six-axis matrix, including its shoulder_pan override. These are read by the
+# Cartesian controller and must never be loaded into gazebo_ros_control.
+shoulder_pan_joint:  {p: 600.0,  d: 18.0}
+shoulder_lift_joint: {p: 2925.0, d: 209.0}
+elbow_joint:         {p: 940.0,  d: 55.0}
+wrist_1_joint:       {p: 70.0,   d: 3.9}
+wrist_2_joint:       {p: 50.0,   d: 2.7}
+wrist_3_joint:       {p: 19.0,   d: 0.85}
