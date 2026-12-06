@@ -111,23 +111,57 @@ sim_cartesian_velocity_controller_sim:
   # acceleration above its deadband, so a command's own zero crossings do not
   # chatter it. Unused by the measured gate.
   rotation_gate_hold: 0.25            # s
-  # Closed-loop calibration for single-axis base translation while holding a
-  # world target. One weight per base_link axis, X/Y/Z; a zero leaves that
-  # direction to the feedback and the kinematic feedforward.
+  # Weight on the inertial correction, one per base_link axis, X/Y/Z. A zero
+  # leaves that direction to the feedback and the kinematic feedforward.
   #
-  # The weights no longer depend on the arm's pose. Y carries the picking start
-  # pose's -0.75 rather than init's +2, because the two poses want opposite
-  # signs there and the cost is one-sided: -0.75 raises init's Y displacement
-  # RMS by 1.2 to 1.5 % while keeping the picking pose's 25 to 27 % reduction,
-  # where +2 raises the picking pose's by 133 %. Dropping the pose table also
-  # turns X and Z on at the picking pose, where the table's zeros gave up a
-  # 3.6 to 6.1 % reduction on X and a 43.3 % one on Z. Measured against the
-  # table at the two calibrated poses, a plain constant reproduces the applied
-  # joint offset to within 1 %.
+  # 1.0 is the model's own weight: the torque computed in
+  # computeInertialTorque() is the torque that holds the tip still, so unity
+  # applies it as the model gives it. Nothing here is fitted.
+  #
+  # IT USED TO BE FITTED, AND THAT IS WHY THE FEEDFORWARD LOOKED USELESS. The
+  # value through 2026-12-07 was [-2.0, -0.75, 1.0], a closed-loop calibration
+  # over single-axis translation at two arm poses, and before 2026-11-20 a
+  # per-pose table ([-2.0, 2.0, 1.0] at init, [0.0, -0.75, 0.0] at the picking
+  # pose). A weight that has to change sign between two poses is not a
+  # calibration, it is a model whose direction is wrong being papered over, and
+  # a scalar per axis cannot represent a rotation. Every archived combination
+  # result was measured with those weights - the 28 runs behind tables 1 and 2
+  # of docs/UR5E_DISTURBANCE_REPORT.zh-CN.md all log
+  # inertia_feedforward_gain: [-2.0, -0.75, 1.0] - so none of them say anything
+  # about this term at unity, and their conclusion that the inertial
+  # feedforward costs 0.4 to 4.1 mm does not carry over to this file.
+  #
+  # WHAT UNITY IS WORTH. Five alternating pairs, torque-limited servo, 200 Hz
+  # base pose, pid_params_6dof_ff.yaml, six_dof mode, second_order/none, mean
+  # end effector position RMS over the four archived multisine cases. The fifth
+  # pair's feedforward run failed the experiment's own 3 mm pre-roll quiet gate
+  # at 11.5 mm and is not a valid run; of the four that are valid, all four
+  # favour the feedforward:
+  #
+  #   feedback only  14.43 mm      +inertial feedforward  13.15 mm
+  #   per pair  -1.08  -1.87  -1.04  -1.14   mean -1.28 mm (-8.9 %), sd 0.39
+  #
+  # Counting the invalid pair as well it is -0.64 mm (-4.5 %) and not
+  # significant, so the quiet gate is doing real work here; read -8.9 % as
+  # resting on four pairs, not on a large sample. Run-to-run scatter on this
+  # harness is about 1 mm, which is why single runs cannot resolve this term -
+  # the same configuration measured 11.70 and 13.90 on consecutive attempts.
+  #
+  # The gain is not a tuned peak: 0.5 measured 12.93 and 1.5 measured 12.45
+  # against unity's 11.70 to 13.90, all inside that scatter. The benefit is in
+  # the pure-translation cases (-2.60 and -0.60 mm); the mixed cases, which add
+  # a commanded base rotation, gain nothing (+0.08 and +0.20 mm), which is what
+  # a rotational term fed a 35 ms old attitude should be expected to do - see
+  # max_base_rotation_age below. At a 50 Hz base pose, one pair only, 27.78 ->
+  # 25.62 mm.
+  #
+  # Data: ../../../docs/experiments/multisine_xyz/inertia-gain-unity-pairs.csv
   #
   # project_translation lists the axes whose correction keeps only the
   # along-disturbance translation, dropping the cross-axis and rotational parts.
-  inertia_feedforward_gain: [-2.0, -0.75, 1.0]
+  # Turning it off was measured and is not resolved: 12.90 against 11.70 in one
+  # screen each, inside the scatter above. It stays as it was.
+  inertia_feedforward_gain: [1.0, 1.0, 1.0]
   inertia_project_translation: [x, y]
   # Where the correction is switched off, as the squared cosine between the
   # base acceleration and its largest component. Zero never fires: the weights

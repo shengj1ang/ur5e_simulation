@@ -243,6 +243,9 @@ def main():
                         help="run one matrix cell in a fresh simulation")
     subset.add_argument("--only-seed", choices=(1, 2), type=int,
                         help="run both cases for one seed, preserving the full matrix's order and phase slots")
+    subset.add_argument("--only-option", nargs=2, metavar=("ESTIMATOR", "RESIDUAL"),
+                        help="run all four cases with one estimator and residual, for a screen "
+                             "over a controller setting rather than over the matrix")
     args = parser.parse_args(rospy.myargv()[1:])
     options = list(itertools.product(RESIDUALS, ESTIMATORS))
     options = [(estimator, residual) for residual, estimator in options]
@@ -265,6 +268,11 @@ def main():
     elif args.reset_probe:
         cases = {"mixed_1": cases["mixed_1"]}
         options = [("second_order", "none"), ("second_order", "ridge")]
+    elif args.only_option:
+        option = (args.only_option[0], args.only_option[1])
+        if option not in options:
+            parser.error("unknown estimator and residual")
+        options = [option]
     elif args.only_seed:
         cases = {name: case for name, case in cases.items() if name.endswith(f"_{args.only_seed}")}
 

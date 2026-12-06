@@ -26,6 +26,14 @@
        editing the controller's own configuration; loadInertiaWeights() reads
        the parameter once at init, so a scan needs one launch per point. -->
   <arg name="inertia_feedforward_gain" default=""/>
+  <!-- Which base axes keep only the along-disturbance translation of their
+       correction, as a list such as "[x, y]", or false to keep the whole
+       correction. Empty keeps sim_vel_controller.yaml's value, which is
+       [x, y]. The projection re-solves the correction from one scalar and
+       throws the cross-axis and rotational parts away, so it is the reason the
+       best scalar weight is pose dependent - see the gain's comment there.
+       loadInertiaWeights() reads it once at init. -->
+  <arg name="inertia_project_translation" default=""/>
   <!-- Virtual joint PD coefficients for the torque-to-position mapping, for a
        kinematic comparison that has no Gazebo arm servo to invert. Loaded
        below, after sim_vel_controller.yaml, so a caller does not have to
@@ -81,6 +89,9 @@
   <rosparam param="sim_cartesian_velocity_controller_sim/inertia_feedforward_gain"
              subst_value="true"
              if="$(eval arg('inertia_feedforward_gain') != '')">$(arg inertia_feedforward_gain)</rosparam>
+  <rosparam param="sim_cartesian_velocity_controller_sim/inertia_project_translation"
+             subst_value="true"
+             if="$(eval arg('inertia_project_translation') != '')">$(arg inertia_project_translation)</rosparam>
   <rosparam file="$(arg inertia_reference_pd_file)" command="load"
             ns="sim_cartesian_velocity_controller_sim/inertia_reference_pd"
             if="$(eval arg('inertia_reference_pd_file') != '')"/>

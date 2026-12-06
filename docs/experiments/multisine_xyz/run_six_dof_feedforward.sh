@@ -103,6 +103,11 @@ fi
 if [[ -n ${UR5E_STAGE4_INERTIA_GAIN:-} ]]; then
     gate+=("inertia_feedforward_gain:=$UR5E_STAGE4_INERTIA_GAIN")
 fi
+# false keeps the whole correction; a list such as "[x, y]" projects those axes
+# onto the disturbance direction and discards the rest.
+if [[ -n ${UR5E_STAGE4_INERTIA_PROJECT:-} ]]; then
+    gate+=("inertia_project_translation:=$UR5E_STAGE4_INERTIA_PROJECT")
+fi
 setsid roslaunch --sigint-timeout=3 --sigterm-timeout=2 \
     "$pid_package/launch/pid_controller.launch" \
     "base_feedforward_mode:=$mode" \
