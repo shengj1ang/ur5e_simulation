@@ -4,6 +4,7 @@
 #include "ros/ros.h"
 #include "geometry_msgs/WrenchStamped.h"
 #include "geometry_msgs/TwistStamped.h"
+#include "geometry_msgs/Vector3Stamped.h"
 #include "nav_msgs/Odometry.h"
 #include <tf/transform_datatypes.h>
 #include <tf_conversions/tf_eigen.h>
@@ -47,6 +48,7 @@ protected:
   ros::Subscriber sub_now_equilibrium_;
   ros::Subscriber sub_presuppose_;
   ros::Subscriber sub_ee_dynamics_;
+  ros::Subscriber sub_commanded_rotation_;
   ////// Publishers:
   // Publisher for the twist of arm endeffector
   ros::Publisher pub_arm_cmd_;
@@ -90,13 +92,29 @@ protected:
   bool model_feedforward_enabled_;  // any of the three admittances is nonzero
 
   // INPUT MODEL
-  // Whether the base's angular rate crossed with the lever arm is carried into
-  // the feedforward's linear rows. True reproduces every archived result. The
-  // gantry's rotational joints are compliant, so the arm's own reaction torque
-  // rotates the base; feeding that rotation forward commands more arm motion,
-  // which is more reaction torque. On the rigid four-axis base there is no such
-  // path, which is why N_p was usable there and had to be zeroed here.
-  bool feedforward_omega_lever_;
+  // Where the base's angular rate comes from, for the lever-arm term in the
+  // feedforward's linear rows and for its rotational rows.
+  //
+  //   Measured  the rate the base pose reports. Reproduces every archived
+  //             result, and is unusable at a nonzero N_p on the compliant
+  //             six-axis base: its rotational joints give way, so the arm's
+  //             own reaction torque rotates the base, the feedforward reads
+  //             that rotation and commands more arm motion, which is more
+  //             reaction torque. The rigid four-axis base has no such path,
+  //             which is why N_p was usable there.
+  //   None      drop the term. Leaves the feedforward reading the base's
+  //             linear twist, which the arm cannot move.
+  //   Commanded the rate the disturbance generator says it asked for. Carries
+  //             the rotation that was actually commanded without carrying the
+  //             arm's reaction to itself, so it compensates a commanded base
+  //             rotation and still cuts the loop.
+  enum class OmegaLever { Measured, None, Commanded };
+  OmegaLever omega_lever_;
+  // The commanded rate, in the frame the base pose reports its own twist in,
+  // and when it arrived. Treated as zero once older than max_input_gap_: the
+  // generator only publishes it for a case that commands a rotation.
+  Vector3d commanded_omega_;
+  ros::Time commanded_omega_time_;
   Vector6d model_affect_ee_twist_;
   Vector6d last_model_effect_ee_twist_;
   Vector6d model_affect_ee_acc_;
@@ -184,6 +202,7 @@ protected:
   /** \brief Whether the last dynamics message can be used this cycle */
   bool dynamics_usable() const;
   void now_equilibrium_callback(const geometry_msgs::PoseStampedConstPtr msg);
+  void commanded_rotation_callback(const geometry_msgs::Vector3StampedConstPtr msg);
   // Util
   bool get_rotation_matrix(Matrix6d &rotation_matrix, tf::TransformListener &listener, std::string from_frame, std::string to_frame);
 

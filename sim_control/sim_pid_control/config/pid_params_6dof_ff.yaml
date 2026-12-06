@@ -9,25 +9,59 @@
 # weights, the undisturbed `zero` case alone went from 1.72 to 13.46 mm RMS and
 # the base swung 33 mrad with nothing commanding it.
 #
-# `pid_feedforward_omega_lever: false` takes that term out, which leaves the
+# `pid_feedforward_omega_lever: none` takes that term out, which leaves the
 # feedforward reading the base's linear twist only. Nothing the arm does moves
 # the prismatic axes appreciably - they are position servos with a 2000 N
-# limit - so the loop is cut and the weight can go back up. On the compliant
-# base this is what the weight is worth, feedback-only, end effector position
-# RMS in mm over the four archived multisine cases:
+# limit - so the loop is cut and the weight can go back up.
 #
-#   N_p (translation rows)   0      0.25    0.50    0.97    1.00
-#   stage-4 translation      7.39   6.62    5.37    4.26    -
-#   archived four cases      17.26  -       -       6.11    5.95   (direct position)
-#                            25.21  -       -       14.33   -      (limited torque)
+# WHAT IT IS WORTH, and on what. Mean end effector position RMS in mm over the
+# four archived multisine cases, feedback only, this profile against
+# pid_params_6dof.yaml:
 #
-# Restoring K_p and K_d instead does not work and is not what this file does:
-# at the default profile's 12/0.35 the same four cases went to 40.04 mm and the
-# base swung 57 mrad. The loop gain in pid_params_6dof.yaml is load bearing.
+#   joint servo      base pose rate   6dof      6dof_ff    change
+#   direct position  200 Hz           17.26      5.96       -65 %
+#   direct position   50 Hz           21.72     14.02       -35 %
+#   limited torque   200 Hz           25.21     14.29       -43 %
+#   limited torque    50 Hz           32.23     26.66       -17 %
+#
+# The first row reproduces the 17.24 mm the report carries. Read the 200 Hz
+# rows as an upper bound, not as a result: they are a p3d ground-truth base
+# pose with no noise and no quantisation, and the gantry's own encoders run at
+# 50 Hz. A feedforward is only as good as the disturbance measurement it is
+# given, and the table is what that costs. pre_roll_rms and start_offset are
+# unchanged between the two profiles in every row, so none of this is a
+# difference in how the trials started.
+#
+# WHY THE WEIGHTS ARE WHAT THEY ARE.
+#
+# N_p is dimensionless: 1.0 feeds forward exactly the tip twist the base
+# motion induces, which is the weight that cancels it. The scan found the
+# lowest number above that, 5.64 mm at 1.10 against 5.95 at 1.00 and 5.90 at
+# 1.25, and this file does not use it. Deliberate overcompensation only wins by
+# matching this waveform's spectrum against this loop's lag, and that it turns
+# around again by 1.25 is the shape of a tuned peak rather than a physical
+# optimum; the rig's lag and the disturbance's spectrum will both differ.
+# 0.97/0.97/0.87, the default profile's weights, measured 6.11 mm.
+#
+# K_p stays at pid_params_6dof.yaml's value. It is not a large gain to begin
+# with - the units are (m/s)/m, so 3 is a 0.48 Hz crossover, and a 20 mm error
+# asks for 0.06 m/s - but raising it does not help and costs stability margin:
+# 6 measured 5.93 mm against 5.95, inside the scatter, and the default
+# profile's 12 with K_d 0.35 and no feedforward put the same four cases at
+# 40.04 mm with the base swinging 57 mrad. The low loop gain here is load
+# bearing, and on a real rig the compliant pivot it is protecting against is
+# more compliant, not less.
 #
 # N_d stays zero. With the loop stable it was worth 0.03 mm on the four cases,
-# which is inside the scatter, and it is the term that reads a differentiated
-# base twist.
+# inside the scatter, and it is the term that reads a differentiated base
+# twist.
+#
+# `commanded` instead of `none` was measured and is not used: 5.95 mm against
+# 5.95. The commanded rotation is a small part of what the base actually does -
+# base_omega_rms is 0.072 rad/s on the cases that command no rotation at all
+# against 0.089 on the ones that do - so the pivot's motion is mostly the arm's
+# own reaction, which is the one thing this term cannot be given without
+# closing the loop again.
 #
 # Loaded on top of pid_params.yaml, so only these keys change.
 K_p: [3, 0, 0, 0, 0, 0,
@@ -45,9 +79,9 @@ K_d: [0, 0, 0, 0, 0, 0,
 # Translation rows only. The rotational rows feed the same compliant pivot and
 # were the larger half of the instability: at full weight they cost another
 # 5.8 mm on the stage-4 translation case over the translation-only rows.
-N_p: [0.97, 0, 0, 0, 0, 0,
-      0, 0.97, 0, 0, 0, 0,
-      0, 0, 0.87, 0, 0, 0,
+N_p: [1.0, 0, 0, 0, 0, 0,
+      0, 1.0, 0, 0, 0, 0,
+      0, 0, 1.0, 0, 0, 0,
       0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0]
@@ -57,4 +91,5 @@ N_d: [0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0]
-pid_feedforward_omega_lever: false
+# measured, none or commanded. See PIDController.h.
+pid_feedforward_omega_lever: none

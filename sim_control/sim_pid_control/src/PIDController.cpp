@@ -42,15 +42,36 @@ PIDController::PIDController(ros::NodeHandle &n,
                                        &PIDController::now_equilibrium_callback, this,
                                        ros::TransportHints().reliable().tcpNoDelay());
 
-  // True is the archived behaviour; see the member's declaration for why the
-  // compliant six-axis base wants it false. The name is deliberately not under
-  // /gantry: that namespace is written by the bringup launch, and a gain
+  // measured is the archived behaviour; see the member's declaration for why
+  // the compliant six-axis base cannot use it. The name is deliberately not
+  // under /gantry: that namespace is written by the bringup launch, and a gain
   // profile loaded on top of it with `rosparam load` would have to replace the
-  // whole subtree to add one key to it.
-  nh_.param("/pid_feedforward_omega_lever", feedforward_omega_lever_, true);
-  ROS_INFO("pid_controller: the kinematic feedforward %s the base's angular "
-           "rate crossed with the lever arm",
-           feedforward_omega_lever_ ? "includes" : "excludes");
+  // whole subtree to add one key to it. "none" rather than "off", because YAML
+  // reads off as a boolean.
+  std::string omega_lever;
+  nh_.param<std::string>("/pid_feedforward_omega_lever", omega_lever, "measured");
+  if (omega_lever == "measured")
+    omega_lever_ = OmegaLever::Measured;
+  else if (omega_lever == "none")
+    omega_lever_ = OmegaLever::None;
+  else if (omega_lever == "commanded")
+    omega_lever_ = OmegaLever::Commanded;
+  else
+  {
+    ROS_ERROR("pid_feedforward_omega_lever must be measured, none or commanded, "
+              "got '%s'; falling back to measured", omega_lever.c_str());
+    omega_lever_ = OmegaLever::Measured;
+  }
+  commanded_omega_.setZero();
+  commanded_omega_time_ = ros::Time(0);
+  if (omega_lever_ == OmegaLever::Commanded)
+  {
+    sub_commanded_rotation_ = nh_.subscribe("/gantry/target_angular_velocity", 1,
+                                            &PIDController::commanded_rotation_callback, this,
+                                            ros::TransportHints().reliable().tcpNoDelay());
+  }
+  ROS_INFO("pid_controller: the kinematic feedforward takes the base's angular "
+           "rate from '%s'", omega_lever.c_str());
 
   std::string base_state_topic;
   nh_.param<std::string>("/gantry/pid_base_state_topic", base_state_topic, "/base_pose_ground_truth");
@@ -191,6 +212,12 @@ void PIDController::state_arm_callback(const nav_msgs::OdometryConstPtr msg)
       msg->twist.twist.angular.x, msg->twist.twist.angular.y, msg->twist.twist.angular.z;
 }
 
+void PIDController::commanded_rotation_callback(const geometry_msgs::Vector3StampedConstPtr msg)
+{
+  commanded_omega_ << msg->vector.x, msg->vector.y, msg->vector.z;
+  commanded_omega_time_ = msg->header.stamp.isZero() ? ros::Time::now() : msg->header.stamp;
+}
+
 void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
 {
   const bool first = !have_base_state_;
@@ -222,9 +249,18 @@ void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
   const Vector3d arm_map_translation = lever_arm + base_real_position_;
   std::cout << "arm_map_translation" << arm_map_translation.transpose() << std::endl;
   Vector3d mid = base_real_twist_.bottomRows(3);
-  model_affect_ee_twist_.bottomRows(3) = base_real_twist_.bottomRows(3);
+  if (omega_lever_ == OmegaLever::Commanded)
+  {
+    // Zero until the generator publishes, and zero again once it stops, which
+    // is what a case that commands no rotation should contribute.
+    const ros::Time now = msg->header.stamp.isZero() ? ros::Time::now() : msg->header.stamp;
+    const double age = (now - commanded_omega_time_).toSec();
+    mid = (commanded_omega_time_.isZero() || age < 0.0 || age > max_input_gap_)
+        ? Vector3d::Zero() : commanded_omega_;
+  }
+  model_affect_ee_twist_.bottomRows(3) = mid;
   model_affect_ee_twist_.topRows(3) = base_real_twist_.topRows(3);
-  if (feedforward_omega_lever_)
+  if (omega_lever_ != OmegaLever::None)
   {
     model_affect_ee_twist_.topRows(3) += mid.cross(lever_arm);
   }
