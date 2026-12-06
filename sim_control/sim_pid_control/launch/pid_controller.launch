@@ -20,6 +20,20 @@
   <!-- Weight on the tool and link rotation increments. Empty keeps
        sim_vel_controller.yaml's value, which is 1.0. -->
   <arg name="inertia_rotation_gain" default=""/>
+  <!-- Per-axis weight on the translation law, as a three element list, e.g.
+       "[0.0, 0.0, 0.0]". Empty keeps sim_vel_controller.yaml's value, which is
+       [-2.0, -0.75, 1.0]. This exists so a gain scan can be launched without
+       editing the controller's own configuration; loadInertiaWeights() reads
+       the parameter once at init, so a scan needs one launch per point. -->
+  <arg name="inertia_feedforward_gain" default=""/>
+  <!-- Virtual joint PD coefficients for the torque-to-position mapping, for a
+       kinematic comparison that has no Gazebo arm servo to invert. Loaded
+       below, after sim_vel_controller.yaml, so a caller does not have to
+       upload the key before this file runs and hope it survives. It does not
+       on its own make the coefficients reach the controller - see the note in
+       run_six_dof_feedforward.sh - so a run that needs them has to check the
+       controller logged that it took them. -->
+  <arg name="inertia_reference_pd_file" default=""/>
 
   <param name="topic_arm_state" value="$(arg STATE_TOPIC_ARM)"/>
   <param name="topic_arm_command" value="$(arg CMD_TOPIC_ARM) "/>
@@ -64,6 +78,12 @@
   <param name="sim_cartesian_velocity_controller_sim/inertia_rotation_gain"
          type="double" value="$(arg inertia_rotation_gain)"
          if="$(eval arg('inertia_rotation_gain') != '')"/>
+  <rosparam param="sim_cartesian_velocity_controller_sim/inertia_feedforward_gain"
+             subst_value="true"
+             if="$(eval arg('inertia_feedforward_gain') != '')">$(arg inertia_feedforward_gain)</rosparam>
+  <rosparam file="$(arg inertia_reference_pd_file)" command="load"
+            ns="sim_cartesian_velocity_controller_sim/inertia_reference_pd"
+            if="$(eval arg('inertia_reference_pd_file') != '')"/>
   <node name="arm_controller_spawner_two" pkg="controller_manager" type="controller_manager" args="load sim_cartesian_velocity_controller_sim" respawn="false" output="screen"/>
   <!-- Make sure to start this in the namespace of the hardware interface -->
   <node pkg="sim_pid_control" name="sim_pid_controller" type="pid_controller_node" output="screen"/>

@@ -74,6 +74,7 @@ fi
 # The arm's Cartesian controller and the PID node live here, not in the
 # bringup, and base_feedforward_mode is a parameter it reads at init.
 pid_package=$(rospack find sim_pid_control)
+reference_pd=()
 pid_overrides=${UR5E_STAGE4_PID_OVERRIDES:-$pid_package/config/pid_params_6dof.yaml}
 cp "$pid_overrides" "$out/pid-overrides.yaml"
 if [[ -n ${UR5E_STAGE4_REFERENCE_PD_FILE:-} ]]; then
@@ -83,15 +84,29 @@ if [[ -n ${UR5E_STAGE4_REFERENCE_PD_FILE:-} ]]; then
     fi
     cp "$UR5E_STAGE4_REFERENCE_PD_FILE" "$out/reference-pd.yaml"
     rosparam load "$out/reference-pd.yaml" /sim_cartesian_velocity_controller_sim/inertia_reference_pd
+    # Pass the file to the launch as well, so the key is uploaded once more
+    # after pid_controller.launch has loaded the controller's own namespace.
+    # This is defensive and not a known fix: on 2026-12-06 this upload did not
+    # reach the controller - it logged "requires Gazebo PD gains with zero I"
+    # and ran with the feedforward off - while the archived 20261205 matrix on
+    # the same script logged "applying offsets using reference PD". Loading it
+    # twice did not change that, so the cause is still open. A run that needs
+    # these coefficients has to check the controller said it took them.
+    reference_pd=("inertia_reference_pd_file:=$out/reference-pd.yaml")
 fi
 gate=()
 if [[ -n ${UR5E_STAGE4_ROTATION_GATE:-} ]]; then
     gate+=("rotation_gate:=$UR5E_STAGE4_ROTATION_GATE")
 fi
+# A three element list, e.g. "[0.0, 0.0, 0.0]". The controller reads the weight
+# once at init, so a scan over it needs one bringup per point.
+if [[ -n ${UR5E_STAGE4_INERTIA_GAIN:-} ]]; then
+    gate+=("inertia_feedforward_gain:=$UR5E_STAGE4_INERTIA_GAIN")
+fi
 setsid roslaunch --sigint-timeout=3 --sigterm-timeout=2 \
     "$pid_package/launch/pid_controller.launch" \
     "base_feedforward_mode:=$mode" \
-    "${gate[@]}" \
+    "${gate[@]}" "${reference_pd[@]}" \
     "PID_OVERRIDES_FILE:=$out/pid-overrides.yaml" >"$out/pid.log" 2>&1 &
 groups+=("$!")
 # Both controllers have to be up: the trajectory one to drive the arm off its

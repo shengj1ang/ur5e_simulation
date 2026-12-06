@@ -1,0 +1,60 @@
+# Stage 4's compliant six-axis profile with the kinematic base feedforward on.
+#
+# pid_params_6dof.yaml zeroes N_p and N_d because the feedforward as it stood
+# destabilised this plant: `model_affect_ee_twist_` carried the base's measured
+# angular rate crossed with the lever arm, and the gantry's rotational joints
+# are compliant, so the arm's own reaction torque rotates the base, the
+# feedforward reads that rotation and commands more arm motion, which is more
+# reaction torque. Measured on the stage-4 cases with N_p at its default
+# weights, the undisturbed `zero` case alone went from 1.72 to 13.46 mm RMS and
+# the base swung 33 mrad with nothing commanding it.
+#
+# `pid_feedforward_omega_lever: false` takes that term out, which leaves the
+# feedforward reading the base's linear twist only. Nothing the arm does moves
+# the prismatic axes appreciably - they are position servos with a 2000 N
+# limit - so the loop is cut and the weight can go back up. On the compliant
+# base this is what the weight is worth, feedback-only, end effector position
+# RMS in mm over the four archived multisine cases:
+#
+#   N_p (translation rows)   0      0.25    0.50    0.97    1.00
+#   stage-4 translation      7.39   6.62    5.37    4.26    -
+#   archived four cases      17.26  -       -       6.11    5.95   (direct position)
+#                            25.21  -       -       14.33   -      (limited torque)
+#
+# Restoring K_p and K_d instead does not work and is not what this file does:
+# at the default profile's 12/0.35 the same four cases went to 40.04 mm and the
+# base swung 57 mrad. The loop gain in pid_params_6dof.yaml is load bearing.
+#
+# N_d stays zero. With the loop stable it was worth 0.03 mm on the four cases,
+# which is inside the scatter, and it is the term that reads a differentiated
+# base twist.
+#
+# Loaded on top of pid_params.yaml, so only these keys change.
+K_p: [3, 0, 0, 0, 0, 0,
+      0, 3, 0, 0, 0, 0,
+      0, 0, 3, 0, 0, 0,
+      0, 0, 0, 1.5, 0, 0,
+      0, 0, 0, 0, 1.5, 0,
+      0, 0, 0, 0, 0, 1.5]
+K_d: [0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0]
+# Translation rows only. The rotational rows feed the same compliant pivot and
+# were the larger half of the instability: at full weight they cost another
+# 5.8 mm on the stage-4 translation case over the translation-only rows.
+N_p: [0.97, 0, 0, 0, 0, 0,
+      0, 0.97, 0, 0, 0, 0,
+      0, 0, 0.87, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0]
+N_d: [0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0]
+pid_feedforward_omega_lever: false

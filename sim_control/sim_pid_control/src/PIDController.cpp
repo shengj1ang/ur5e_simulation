@@ -42,6 +42,16 @@ PIDController::PIDController(ros::NodeHandle &n,
                                        &PIDController::now_equilibrium_callback, this,
                                        ros::TransportHints().reliable().tcpNoDelay());
 
+  // True is the archived behaviour; see the member's declaration for why the
+  // compliant six-axis base wants it false. The name is deliberately not under
+  // /gantry: that namespace is written by the bringup launch, and a gain
+  // profile loaded on top of it with `rosparam load` would have to replace the
+  // whole subtree to add one key to it.
+  nh_.param("/pid_feedforward_omega_lever", feedforward_omega_lever_, true);
+  ROS_INFO("pid_controller: the kinematic feedforward %s the base's angular "
+           "rate crossed with the lever arm",
+           feedforward_omega_lever_ ? "includes" : "excludes");
+
   std::string base_state_topic;
   nh_.param<std::string>("/gantry/pid_base_state_topic", base_state_topic, "/base_pose_ground_truth");
   sub_base_state_ = nh_.subscribe(base_state_topic, 1,
@@ -213,7 +223,11 @@ void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
   std::cout << "arm_map_translation" << arm_map_translation.transpose() << std::endl;
   Vector3d mid = base_real_twist_.bottomRows(3);
   model_affect_ee_twist_.bottomRows(3) = base_real_twist_.bottomRows(3);
-  model_affect_ee_twist_.topRows(3) = base_real_twist_.topRows(3) + mid.cross(lever_arm);
+  model_affect_ee_twist_.topRows(3) = base_real_twist_.topRows(3);
+  if (feedforward_omega_lever_)
+  {
+    model_affect_ee_twist_.topRows(3) += mid.cross(lever_arm);
+  }
 
   // This callback fires once per /base_pose_ground_truth message (50 Hz from the
   // p3d plugin), so the difference above spans one message interval - about

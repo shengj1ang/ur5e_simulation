@@ -90,6 +90,13 @@ protected:
   bool model_feedforward_enabled_;  // any of the three admittances is nonzero
 
   // INPUT MODEL
+  // Whether the base's angular rate crossed with the lever arm is carried into
+  // the feedforward's linear rows. True reproduces every archived result. The
+  // gantry's rotational joints are compliant, so the arm's own reaction torque
+  // rotates the base; feeding that rotation forward commands more arm motion,
+  // which is more reaction torque. On the rigid four-axis base there is no such
+  // path, which is why N_p was usable there and had to be zeroed here.
+  bool feedforward_omega_lever_;
   Vector6d model_affect_ee_twist_;
   Vector6d last_model_effect_ee_twist_;
   Vector6d model_affect_ee_acc_;
