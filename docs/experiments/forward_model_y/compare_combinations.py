@@ -42,15 +42,57 @@ def angle_configuration(seed, index):
                       for axis, tones in zip(("roll", "pitch", "yaw"), bands)})
 
 
-def configurations(seeds):
-    spectra = ((.58, .94, 1.48, 2.42, 3.61), (.81, 1.69, 3.17, 5.09, 7.63))
-    cases = {}
-    for index, (seed, spectrum) in enumerate(zip(seeds, spectra)):
+SPECTRA = ((.58, .94, 1.48, 2.42, 3.61), (.81, 1.69, 3.17, 5.09, 7.63))
+# The single tone is the middle of that index's multisine spectrum, so the two
+# families sit at the same place in the band rather than at arbitrary points of
+# it. The pulse widths are the ones the training catalogue already drives. Both
+# keep the multisine's 10 s window, which is what the mixed cases' rotation
+# waveform is cut to and what the scoring window assumes.
+#
+# The gap is per width, and it is chosen so the bump train holds an even number
+# of alternating bumps inside the window: an odd count leaves the carriage a
+# bump's worth of travel downrail, which accumulates over a session until the
+# arm is reaching from somewhere the published matrix never measured. The gap
+# does not touch how hard the bump itself is, so both widths keep their peak
+# velocity and peak acceleration.
+SINGLE_TONES = (1.48, 3.17)
+PULSE_WIDTHS = (.30, .15)
+PULSE_GAPS = (1.2, 1.5)
+FAMILIES = ("multisine", "single", "pulse")
+
+
+def linear_configuration(family, seed, index):
+    """One case's commanded Y velocity, in whichever stimulus family is asked for.
+
+    `seed` only draws phases, and only the multisine has phases to draw; the
+    other two carry it so that every trial still records which draw it belongs
+    to and so the three families pair up case for case.
+    """
+    if family == "multisine":
         rows = []
-        profiles.add_seed_study_multisine(rows, "test", (spectrum,), seed, (.20,))
+        profiles.add_seed_study_multisine(rows, "test", (SPECTRA[index],), seed, (.20,))
+        return rows[0]
+    if family == "single":
+        return dict(run=f"combination_{index + 1}_single", family="single", split="test",
+                    holdout="", duration=10., frequency=SINGLE_TONES[index], peak=.20, seed=seed)
+    return dict(run=f"combination_{index + 1}_pulse", family="pulse", split="test",
+                holdout="", duration=10., width=PULSE_WIDTHS[index],
+                gap=PULSE_GAPS[index], peak=.30, seed=seed)
+
+
+def configurations(seeds, family="multisine"):
+    """The four cases: two phase draws, each with and without base rotation.
+
+    Rotation stays the same multisine in every family. The column it feeds is
+    "is the base turning as well", and holding it fixed keeps that question the
+    same one whichever way the Y axis is being driven.
+    """
+    cases = {}
+    for index, seed in enumerate(seeds):
+        linear = linear_configuration(family, seed, index)
         for mixed in (False, True):
             name = f"{'mixed' if mixed else 'translation'}_{index + 1}"
-            cases[name] = dict(linear=rows[0], angular=angle_configuration(seed, index) if mixed else None)
+            cases[name] = dict(linear=linear, angular=angle_configuration(seed, index) if mixed else None)
     return cases
 
 
@@ -192,6 +234,8 @@ def main():
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--seeds", type=int, nargs=2, required=True)
     parser.add_argument("--pose", default=DEFAULT_POSE)
+    parser.add_argument("--family", choices=FAMILIES, default="multisine",
+                        help="stimulus family for the Y axis; rotation stays multisine")
     subset = parser.add_mutually_exclusive_group()
     subset.add_argument("--smoke", action="store_true")
     subset.add_argument("--reset-probe", action="store_true", help="test resets in two consecutive mixed trials")
@@ -206,7 +250,7 @@ def main():
         if args.reset_probe or args.smoke:
             parser.error("use --only-seed or --only-cell to select a feedback-only subset")
         options = [("second_order", "none")]
-    cases = configurations(args.seeds)
+    cases = configurations(args.seeds, args.family)
     case_order = {name: index for index, name in enumerate(cases)}
     slots = {name: 8 * index % 40 for name, index in case_order.items()}
     if args.only_cell:
@@ -260,7 +304,7 @@ def main():
     recorder.neutral = recorder.base[-1][2]
     rospy.loginfo("world reference %s", reference[:3])
     (args.out / "session.json").write_text(json.dumps(dict(mode=args.mode, pose=args.pose,
-        cases=cases, reference=reference.tolist(), neutral_y=recorder.neutral,
+        family=args.family, cases=cases, reference=reference.tolist(), neutral_y=recorder.neutral,
         reference_pd=reference_pd), indent=2), encoding="utf-8")
 
     rows = []
@@ -297,7 +341,8 @@ def main():
             write_trace(trace / "target.csv", ["x", "y", "z", "qx", "qy", "qz", "qw"], [trial_reference])
             recover = recovery_time(tip, trial_reference, end, 1.0)
             recover_loose = recovery_time(tip, trial_reference, end, 6.0)
-            rows.append(dict(mode=args.mode, case=name, estimator=estimator, residual=residual,
+            rows.append(dict(mode=args.mode, family=args.family, case=name,
+                             estimator=estimator, residual=residual,
                              phase_seed=cases[name]["linear"]["seed"], start_offset_mm=offset,
                              pre_roll_rms_mm=quiet["position_rms_mm"],
                              base_velocity_rms=float(np.sqrt(np.mean(in_window[:,4]**2))),
