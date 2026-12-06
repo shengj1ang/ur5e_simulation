@@ -1,0 +1,152 @@
+family,servo,mode,case,estimator,residual,exit_status,accepted,detail
+multisine,limited,legacy,translation_1,second_order,mlp128,0,False,quiet_rms_over_3_mm
+multisine,limited,legacy,translation_1,explicit,none,0,False,quiet_rms_over_3_mm
+multisine,limited,legacy,translation_1,explicit,ridge,0,False,quiet_rms_over_3_mm
+multisine,limited,legacy,translation_1,explicit,mlp256,0,False,quiet_rms_over_3_mm
+multisine,limited,six_dof,translation_1,second_order,ridge,0,False,quiet_rms_over_3_mm
+multisine,limited,six_dof,translation_1,explicit,none,0,False,quiet_rms_over_3_mm
+multisine,limited,six_dof,translation_1,explicit,ridge,0,False,quiet_rms_over_3_mm
+multisine,limited,six_dof,translation_1,explicit,mlp128,0,False,quiet_rms_over_3_mm
+multisine,limited,historical,translation_1,historical,historical,0,False,quiet_rms_over_3_mm
+multisine,limited,off,mixed_1,second_order,none,0,False,quiet_rms_over_3_mm
+multisine,limited,legacy,mixed_1,second_order,none,0,False,quiet_rms_over_3_mm
+multisine,limited,legacy,mixed_1,second_order,ridge,0,False,quiet_rms_over_3_mm
+multisine,limited,legacy,mixed_1,second_order,mlp128,0,True,
+multisine,limited,legacy,mixed_1,second_order,mlp256,0,False,quiet_rms_over_3_mm
+multisine,limited,legacy,mixed_1,explicit,none,0,False,quiet_rms_over_3_mm
+multisine,limited,legacy,mixed_1,explicit,ridge,0,True,
+multisine,limited,legacy,mixed_1,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 11.352 mm"
+multisine,limited,legacy,mixed_1,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 11.387 mm"
+multisine,limited,six_dof,mixed_1,second_order,ridge,1,False,"Pre-roll rejected before excitation, 3.531 mm"
+multisine,limited,six_dof,mixed_1,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 8.417 mm"
+multisine,limited,six_dof,mixed_1,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 11.505 mm"
+multisine,limited,six_dof,mixed_1,explicit,ridge,0,True,
+multisine,limited,six_dof,mixed_1,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 15.828 mm"
+multisine,limited,historical,mixed_1,historical,historical,1,False,"Pre-roll rejected before excitation, 106.113 mm"
+multisine,limited,off,translation_2,second_order,none,1,False,"Pre-roll rejected before excitation, 17.501 mm"
+multisine,limited,legacy,translation_2,second_order,none,1,False,"Pre-roll rejected before excitation, 13.410 mm"
+multisine,limited,legacy,translation_2,explicit,none,1,False,"Pre-roll rejected before excitation, 18.164 mm"
+multisine,limited,legacy,translation_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 17.373 mm"
+multisine,limited,six_dof,translation_2,second_order,ridge,1,False,"Pre-roll rejected before excitation, 10.814 mm"
+multisine,limited,six_dof,translation_2,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 12.938 mm"
+multisine,limited,six_dof,translation_2,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 11.467 mm"
+multisine,limited,six_dof,translation_2,explicit,none,1,False,"Pre-roll rejected before excitation, 20.117 mm"
+multisine,limited,six_dof,translation_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 11.009 mm"
+multisine,limited,six_dof,translation_2,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 12.129 mm"
+multisine,limited,historical,translation_2,historical,historical,1,False,"Pre-roll rejected before excitation, 10.031 mm"
+multisine,limited,off,mixed_2,second_order,none,0,True,
+multisine,limited,legacy,mixed_2,second_order,none,1,False,"Pre-roll rejected before excitation, 11.273 mm"
+multisine,limited,legacy,mixed_2,second_order,ridge,1,False,"Pre-roll rejected before excitation, 14.073 mm"
+multisine,limited,legacy,mixed_2,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 18.026 mm"
+multisine,limited,legacy,mixed_2,explicit,none,1,False,"Pre-roll rejected before excitation, 19.241 mm"
+multisine,limited,legacy,mixed_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 17.084 mm"
+multisine,limited,legacy,mixed_2,explicit,mlp256,0,True,
+multisine,limited,six_dof,mixed_2,second_order,none,0,True,
+multisine,limited,six_dof,mixed_2,second_order,ridge,1,False,"Pre-roll rejected before excitation, 21.177 mm"
+multisine,limited,six_dof,mixed_2,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 12.348 mm"
+multisine,limited,six_dof,mixed_2,explicit,none,1,False,"Pre-roll rejected before excitation, 10.882 mm"
+multisine,limited,six_dof,mixed_2,explicit,ridge,1,False,"Pre-roll rejected before excitation, 17.934 mm"
+multisine,limited,six_dof,mixed_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 9.750 mm"
+multisine,limited,six_dof,mixed_2,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 13.454 mm"
+multisine,limited,historical,mixed_2,historical,historical,1,False,"Pre-roll rejected before excitation, 12.364 mm"
+single,limited,legacy,translation_1,second_order,ridge,1,False,"Pre-roll rejected before excitation, 11.425 mm"
+single,limited,legacy,translation_1,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 3.168 mm"
+single,limited,legacy,translation_1,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 13.762 mm"
+single,limited,legacy,translation_1,explicit,none,1,False,"Pre-roll rejected before excitation, 8.989 mm"
+single,limited,legacy,translation_1,explicit,ridge,1,False,"Pre-roll rejected before excitation, 18.646 mm"
+single,limited,legacy,translation_1,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 14.266 mm"
+single,limited,legacy,translation_1,explicit,mlp256,0,True,
+single,limited,six_dof,translation_1,second_order,none,1,False,"Pre-roll rejected before excitation, 24.909 mm"
+single,limited,six_dof,translation_1,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 3.088 mm"
+single,limited,historical,translation_1,historical,historical,1,False,"Pre-roll rejected before excitation, 266.815 mm"
+single,limited,legacy,mixed_1,second_order,none,1,False,"Pre-roll rejected before excitation, 7.800 mm"
+single,limited,legacy,mixed_1,second_order,ridge,1,False,"Pre-roll rejected before excitation, 10.400 mm"
+single,limited,legacy,mixed_1,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 16.029 mm"
+single,limited,legacy,mixed_1,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 12.950 mm"
+single,limited,legacy,mixed_1,explicit,none,1,False,"Pre-roll rejected before excitation, 16.593 mm"
+single,limited,legacy,mixed_1,explicit,ridge,1,False,"Pre-roll rejected before excitation, 8.047 mm"
+single,limited,legacy,mixed_1,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 8.479 mm"
+single,limited,legacy,mixed_1,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 5.003 mm"
+single,limited,six_dof,mixed_1,second_order,ridge,0,True,
+single,limited,six_dof,mixed_1,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 14.124 mm"
+single,limited,six_dof,mixed_1,explicit,ridge,1,False,"Pre-roll rejected before excitation, 16.759 mm"
+single,limited,historical,mixed_1,historical,historical,1,False,"Pre-roll rejected before excitation, 11.457 mm"
+single,limited,off,translation_2,second_order,none,0,True,
+single,limited,legacy,translation_2,explicit,none,1,False,"Pre-roll rejected before excitation, 3.938 mm"
+single,limited,six_dof,translation_2,second_order,none,1,False,"Pre-roll rejected before excitation, 9.994 mm"
+single,limited,six_dof,translation_2,second_order,mlp128,0,True,
+single,limited,six_dof,translation_2,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 19.235 mm"
+single,limited,historical,translation_2,historical,historical,1,False,"Pre-roll rejected before excitation, 31.513 mm"
+single,limited,legacy,mixed_2,second_order,none,0,True,
+single,limited,legacy,mixed_2,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 11.373 mm"
+single,limited,legacy,mixed_2,explicit,none,1,False,"Pre-roll rejected before excitation, 9.551 mm"
+single,limited,legacy,mixed_2,explicit,mlp256,0,True,
+single,limited,six_dof,mixed_2,second_order,none,1,False,"Pre-roll rejected before excitation, 17.234 mm"
+single,limited,six_dof,mixed_2,second_order,mlp128,0,True,
+single,limited,six_dof,mixed_2,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 6.199 mm"
+single,limited,six_dof,mixed_2,explicit,none,1,False,"Pre-roll rejected before excitation, 9.580 mm"
+single,limited,six_dof,mixed_2,explicit,ridge,0,True,
+single,limited,six_dof,mixed_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 7.956 mm"
+single,limited,six_dof,mixed_2,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 12.143 mm"
+single,limited,historical,mixed_2,historical,historical,1,False,"Pre-roll rejected before excitation, 12.418 mm"
+pulse,limited,legacy,translation_1,second_order,none,1,False,"Pre-roll rejected before excitation, 18.071 mm"
+pulse,limited,legacy,translation_1,second_order,ridge,1,False,"Pre-roll rejected before excitation, 16.465 mm"
+pulse,limited,legacy,translation_1,second_order,mlp128,0,True,
+pulse,limited,legacy,translation_1,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 17.310 mm"
+pulse,limited,legacy,translation_1,explicit,none,1,False,"Pre-roll rejected before excitation, 3.822 mm"
+pulse,limited,legacy,translation_1,explicit,ridge,1,False,"Pre-roll rejected before excitation, 11.382 mm"
+pulse,limited,legacy,translation_1,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 15.862 mm"
+pulse,limited,legacy,translation_1,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 17.266 mm"
+pulse,limited,six_dof,translation_1,second_order,none,1,False,"Pre-roll rejected before excitation, 6.905 mm"
+pulse,limited,six_dof,translation_1,second_order,ridge,1,False,"Pre-roll rejected before excitation, 12.770 mm"
+pulse,limited,six_dof,translation_1,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 12.404 mm"
+pulse,limited,six_dof,translation_1,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 16.641 mm"
+pulse,limited,six_dof,translation_1,explicit,none,1,False,"Pre-roll rejected before excitation, 6.779 mm"
+pulse,limited,six_dof,translation_1,explicit,ridge,1,False,"Pre-roll rejected before excitation, 13.567 mm"
+pulse,limited,six_dof,translation_1,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 15.169 mm"
+pulse,limited,historical,translation_1,historical,historical,1,False,"Pre-roll rejected before excitation, 12.898 mm"
+pulse,limited,legacy,mixed_1,second_order,none,1,False,"Pre-roll rejected before excitation, 6.431 mm"
+pulse,limited,legacy,mixed_1,second_order,ridge,1,False,"Pre-roll rejected before excitation, 12.315 mm"
+pulse,limited,legacy,mixed_1,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 9.378 mm"
+pulse,limited,legacy,mixed_1,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 8.482 mm"
+pulse,limited,legacy,mixed_1,explicit,none,1,False,"Pre-roll rejected before excitation, 7.625 mm"
+pulse,limited,legacy,mixed_1,explicit,ridge,1,False,"Pre-roll rejected before excitation, 12.870 mm"
+pulse,limited,legacy,mixed_1,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 12.030 mm"
+pulse,limited,legacy,mixed_1,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 12.056 mm"
+pulse,limited,six_dof,mixed_1,second_order,none,1,False,"Pre-roll rejected before excitation, 5.461 mm"
+pulse,limited,six_dof,mixed_1,second_order,ridge,1,False,"Pre-roll rejected before excitation, 10.146 mm"
+pulse,limited,six_dof,mixed_1,second_order,mlp128,0,True,
+pulse,limited,six_dof,mixed_1,second_order,mlp256,0,True,
+pulse,limited,six_dof,mixed_1,explicit,none,1,False,"Pre-roll rejected before excitation, 12.757 mm"
+pulse,limited,six_dof,mixed_1,explicit,ridge,1,False,"Pre-roll rejected before excitation, 7.658 mm"
+pulse,limited,six_dof,mixed_1,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 5.717 mm"
+pulse,limited,six_dof,mixed_1,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 11.610 mm"
+pulse,limited,historical,mixed_1,historical,historical,1,False,"Pre-roll rejected before excitation, 630.752 mm"
+pulse,limited,legacy,translation_2,second_order,none,0,True,
+pulse,limited,legacy,translation_2,second_order,ridge,1,False,"Pre-roll rejected before excitation, 13.263 mm"
+pulse,limited,legacy,translation_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 19.129 mm"
+pulse,limited,six_dof,translation_2,second_order,none,1,False,"Pre-roll rejected before excitation, 14.873 mm"
+pulse,limited,six_dof,translation_2,second_order,ridge,1,False,"Pre-roll rejected before excitation, 12.377 mm"
+pulse,limited,six_dof,translation_2,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 7.407 mm"
+pulse,limited,six_dof,translation_2,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 19.114 mm"
+pulse,limited,six_dof,translation_2,explicit,none,1,False,"Pre-roll rejected before excitation, 18.944 mm"
+pulse,limited,six_dof,translation_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 3.528 mm"
+pulse,limited,six_dof,translation_2,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 16.467 mm"
+pulse,limited,historical,translation_2,historical,historical,1,False,"Pre-roll rejected before excitation, 19.290 mm"
+pulse,limited,off,mixed_2,second_order,none,0,False,quiet_rms_over_3_mm
+pulse,limited,legacy,mixed_2,second_order,none,1,False,"Pre-roll rejected before excitation, 9.464 mm"
+pulse,limited,legacy,mixed_2,second_order,ridge,1,False,"Pre-roll rejected before excitation, 14.251 mm"
+pulse,limited,legacy,mixed_2,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 12.291 mm"
+pulse,limited,legacy,mixed_2,explicit,none,1,False,"Pre-roll rejected before excitation, 12.817 mm"
+pulse,limited,legacy,mixed_2,explicit,ridge,1,False,"Pre-roll rejected before excitation, 18.372 mm"
+pulse,limited,legacy,mixed_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 14.137 mm"
+pulse,limited,legacy,mixed_2,explicit,mlp256,0,True,
+pulse,limited,six_dof,mixed_2,second_order,none,1,False,"Pre-roll rejected before excitation, 14.660 mm"
+pulse,limited,six_dof,mixed_2,second_order,ridge,1,False,"Pre-roll rejected before excitation, 9.863 mm"
+pulse,limited,six_dof,mixed_2,second_order,mlp128,1,False,"Pre-roll rejected before excitation, 6.607 mm"
+pulse,limited,six_dof,mixed_2,second_order,mlp256,1,False,"Pre-roll rejected before excitation, 4.393 mm"
+pulse,limited,six_dof,mixed_2,explicit,none,1,False,"Pre-roll rejected before excitation, 13.010 mm"
+pulse,limited,six_dof,mixed_2,explicit,ridge,1,False,"Pre-roll rejected before excitation, 16.577 mm"
+pulse,limited,six_dof,mixed_2,explicit,mlp128,1,False,"Pre-roll rejected before excitation, 7.521 mm"
+pulse,limited,six_dof,mixed_2,explicit,mlp256,1,False,"Pre-roll rejected before excitation, 11.406 mm"
+pulse,limited,historical,mixed_2,historical,historical,1,False,"Pre-roll rejected before excitation, 3.317 mm"

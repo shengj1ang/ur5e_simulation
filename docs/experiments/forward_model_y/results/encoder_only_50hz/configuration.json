@@ -1,0 +1,459 @@
+{
+  "base_encoder_axes": [
+    "x",
+    "y",
+    "z",
+    "yaw"
+  ],
+  "base_encoder_rate_hz": 50,
+  "control_rate_hz": 200,
+  "encoder_data_source": "simulated joint states from four legacy gantry axes",
+  "imu_or_external_pose_used_by_control": false,
+  "roll_pitch_command_visible_to_controller": false,
+  "yaw_acceleration_lowpass_time_constant_s": 0.035,
+  "sensor_latest_age_limit_s": 0.04,
+  "gazebo_poses_used_only_for_evaluation": true,
+  "parameter_scope": "frozen existing gains and trained weights",
+  "sample_notes": "50 Hz zero-order hold for 200 Hz model inputs; no artificial discrepancy, quantization or noise injected.",
+  "paired_pose": "1st_reco_start",
+  "max_pre_roll_rms_mm": 3.0,
+  "gross_start_offset_mm": 50.0,
+  "family_configurations": {
+    "multisine": {
+      "pose": "1st_reco_start",
+      "family": "multisine",
+      "cases": {
+        "translation_1": {
+          "linear": {
+            "run": "seedstudy_01_multisine_test",
+            "family": "multisine",
+            "split": "test",
+            "holdout": "fresh_spectrum",
+            "duration": 10.0,
+            "tones": [
+              0.58,
+              0.94,
+              1.48,
+              2.42,
+              3.61
+            ],
+            "seed": 1154169960,
+            "peak": 0.2
+          },
+          "angular": null
+        },
+        "mixed_1": {
+          "linear": {
+            "run": "seedstudy_01_multisine_test",
+            "family": "multisine",
+            "split": "test",
+            "holdout": "fresh_spectrum",
+            "duration": 10.0,
+            "tones": [
+              0.58,
+              0.94,
+              1.48,
+              2.42,
+              3.61
+            ],
+            "seed": 1154169960,
+            "peak": 0.2
+          },
+          "angular": {
+            "type": "multisine",
+            "duration": 8.0,
+            "ramp_up": 1.0,
+            "ramp_down": 1.0,
+            "rate": 200.0,
+            "envelope": "septic",
+            "seed": 1154169960,
+            "normalisation": "peak",
+            "axes": {
+              "roll": {
+                "frequencies": [
+                  0.6,
+                  1.1
+                ],
+                "amplitude": 0.008
+              },
+              "pitch": {
+                "frequencies": [
+                  0.85,
+                  1.36
+                ],
+                "amplitude": 0.008
+              },
+              "yaw": {
+                "frequencies": [
+                  1.1,
+                  1.61
+                ],
+                "amplitude": 0.008
+              }
+            }
+          }
+        },
+        "translation_2": {
+          "linear": {
+            "run": "seedstudy_01_multisine_test",
+            "family": "multisine",
+            "split": "test",
+            "holdout": "fresh_spectrum",
+            "duration": 10.0,
+            "tones": [
+              0.81,
+              1.69,
+              3.17,
+              5.09,
+              7.63
+            ],
+            "seed": 1665784629,
+            "peak": 0.2
+          },
+          "angular": null
+        },
+        "mixed_2": {
+          "linear": {
+            "run": "seedstudy_01_multisine_test",
+            "family": "multisine",
+            "split": "test",
+            "holdout": "fresh_spectrum",
+            "duration": 10.0,
+            "tones": [
+              0.81,
+              1.69,
+              3.17,
+              5.09,
+              7.63
+            ],
+            "seed": 1665784629,
+            "peak": 0.2
+          },
+          "angular": {
+            "type": "multisine",
+            "duration": 8.0,
+            "ramp_up": 1.0,
+            "ramp_down": 1.0,
+            "rate": 200.0,
+            "envelope": "septic",
+            "seed": 1665784629,
+            "normalisation": "peak",
+            "axes": {
+              "roll": {
+                "frequencies": [
+                  0.92,
+                  1.56
+                ],
+                "amplitude": 0.005
+              },
+              "pitch": {
+                "frequencies": [
+                  1.21,
+                  1.78
+                ],
+                "amplitude": 0.005
+              },
+              "yaw": {
+                "frequencies": [
+                  1.43,
+                  2.08
+                ],
+                "amplitude": 0.005
+              }
+            }
+          }
+        }
+      }
+    },
+    "single": {
+      "pose": "1st_reco_start",
+      "family": "single",
+      "cases": {
+        "translation_1": {
+          "linear": {
+            "run": "combination_1_single",
+            "family": "single",
+            "split": "test",
+            "holdout": "",
+            "duration": 10.0,
+            "frequency": 1.48,
+            "peak": 0.2,
+            "seed": 1154169960
+          },
+          "angular": null
+        },
+        "mixed_1": {
+          "linear": {
+            "run": "combination_1_single",
+            "family": "single",
+            "split": "test",
+            "holdout": "",
+            "duration": 10.0,
+            "frequency": 1.48,
+            "peak": 0.2,
+            "seed": 1154169960
+          },
+          "angular": {
+            "type": "multisine",
+            "duration": 8.0,
+            "ramp_up": 1.0,
+            "ramp_down": 1.0,
+            "rate": 200.0,
+            "envelope": "septic",
+            "seed": 1154169960,
+            "normalisation": "peak",
+            "axes": {
+              "roll": {
+                "frequencies": [
+                  0.6,
+                  1.1
+                ],
+                "amplitude": 0.008
+              },
+              "pitch": {
+                "frequencies": [
+                  0.85,
+                  1.36
+                ],
+                "amplitude": 0.008
+              },
+              "yaw": {
+                "frequencies": [
+                  1.1,
+                  1.61
+                ],
+                "amplitude": 0.008
+              }
+            }
+          }
+        },
+        "translation_2": {
+          "linear": {
+            "run": "combination_2_single",
+            "family": "single",
+            "split": "test",
+            "holdout": "",
+            "duration": 10.0,
+            "frequency": 3.17,
+            "peak": 0.2,
+            "seed": 1665784629
+          },
+          "angular": null
+        },
+        "mixed_2": {
+          "linear": {
+            "run": "combination_2_single",
+            "family": "single",
+            "split": "test",
+            "holdout": "",
+            "duration": 10.0,
+            "frequency": 3.17,
+            "peak": 0.2,
+            "seed": 1665784629
+          },
+          "angular": {
+            "type": "multisine",
+            "duration": 8.0,
+            "ramp_up": 1.0,
+            "ramp_down": 1.0,
+            "rate": 200.0,
+            "envelope": "septic",
+            "seed": 1665784629,
+            "normalisation": "peak",
+            "axes": {
+              "roll": {
+                "frequencies": [
+                  0.92,
+                  1.56
+                ],
+                "amplitude": 0.005
+              },
+              "pitch": {
+                "frequencies": [
+                  1.21,
+                  1.78
+                ],
+                "amplitude": 0.005
+              },
+              "yaw": {
+                "frequencies": [
+                  1.43,
+                  2.08
+                ],
+                "amplitude": 0.005
+              }
+            }
+          }
+        }
+      }
+    },
+    "pulse": {
+      "pose": "1st_reco_start",
+      "family": "pulse",
+      "cases": {
+        "translation_1": {
+          "linear": {
+            "run": "combination_1_pulse",
+            "family": "pulse",
+            "split": "test",
+            "holdout": "",
+            "duration": 10.0,
+            "width": 0.3,
+            "gap": 1.2,
+            "peak": 0.3,
+            "seed": 1154169960
+          },
+          "angular": null
+        },
+        "mixed_1": {
+          "linear": {
+            "run": "combination_1_pulse",
+            "family": "pulse",
+            "split": "test",
+            "holdout": "",
+            "duration": 10.0,
+            "width": 0.3,
+            "gap": 1.2,
+            "peak": 0.3,
+            "seed": 1154169960
+          },
+          "angular": {
+            "type": "multisine",
+            "duration": 8.0,
+            "ramp_up": 1.0,
+            "ramp_down": 1.0,
+            "rate": 200.0,
+            "envelope": "septic",
+            "seed": 1154169960,
+            "normalisation": "peak",
+            "axes": {
+              "roll": {
+                "frequencies": [
+                  0.6,
+                  1.1
+                ],
+                "amplitude": 0.008
+              },
+              "pitch": {
+                "frequencies": [
+                  0.85,
+                  1.36
+                ],
+                "amplitude": 0.008
+              },
+              "yaw": {
+                "frequencies": [
+                  1.1,
+                  1.61
+                ],
+                "amplitude": 0.008
+              }
+            }
+          }
+        },
+        "translation_2": {
+          "linear": {
+            "run": "combination_2_pulse",
+            "family": "pulse",
+            "split": "test",
+            "holdout": "",
+            "duration": 10.0,
+            "width": 0.15,
+            "gap": 1.5,
+            "peak": 0.3,
+            "seed": 1665784629
+          },
+          "angular": null
+        },
+        "mixed_2": {
+          "linear": {
+            "run": "combination_2_pulse",
+            "family": "pulse",
+            "split": "test",
+            "holdout": "",
+            "duration": 10.0,
+            "width": 0.15,
+            "gap": 1.5,
+            "peak": 0.3,
+            "seed": 1665784629
+          },
+          "angular": {
+            "type": "multisine",
+            "duration": 8.0,
+            "ramp_up": 1.0,
+            "ramp_down": 1.0,
+            "rate": 200.0,
+            "envelope": "septic",
+            "seed": 1665784629,
+            "normalisation": "peak",
+            "axes": {
+              "roll": {
+                "frequencies": [
+                  0.92,
+                  1.56
+                ],
+                "amplitude": 0.005
+              },
+              "pitch": {
+                "frequencies": [
+                  1.21,
+                  1.78
+                ],
+                "amplitude": 0.005
+              },
+              "yaw": {
+                "frequencies": [
+                  1.43,
+                  2.08
+                ],
+                "amplitude": 0.005
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "model_hashes": {
+    "explicit/model_dynamics.json": "462af3c04adfc75eb64d643d11ffd3c2fcb73e911e7af3ccf3e4b6f3389fe364",
+    "explicit/model_mlp128.json": "73e9c478e43ddd5f1c587e56d9da2362e12736040c75fbeaac6d35ad10324f3e",
+    "explicit/model_mlp256.json": "c68692ed2eb9b592565398ba981bf1c4788be1a6e8c439c075fdd1188ffb7b34",
+    "explicit/model_ridge.json": "53c35b7cbae27c741b17a5284e47a56ae81d9c910d102f2d6873737a5c39f7f8",
+    "second_order/model_mlp128.json": "bab8653992ae2f5d96613fc179f8ddf8fcdddfb2a77ff8c436625d34b3982fcf",
+    "second_order/model_mlp256.json": "f7eac1a0de0faf4e070936027c2026d625f3818ce54aef94f73b236b34a3c34a",
+    "second_order/model_ridge.json": "27d120c70fd9b7890f47fbcec05f81cd92406cb0308301032cd89d49514cd864"
+  },
+  "experiment_implementation": {
+    "encoder_state.py": "71026be27ba9aa73a84f16db5d700b1ae438740e40b0a4b7ed5e264bad7e3773",
+    "encoder_matrix.py": "fade784f9eb8acf50f05014e98c8833d670d12d8e74a92dbd06dbc332186e7ae",
+    "compare_combinations.py": "25c895a083dedba3498a74ac4629ec76c975c3fd20c2646168e3caaaf24b9da3",
+    "historical_matrix.py": "32b1ff0d085589f67a680be5f0672b96c6285fda2698b762aac921a23435a764",
+    "run_job.sh": "43ecfe0198feda98b26e0e77e4ecdff09ca337306f459abf55c53c4fb6c0befc",
+    "campaign.py": "e07b5a9a27e48f4f3574cff6b22bfe2e2e1eca94c29b375752ed1114d90286b3",
+    "encoder_bringup.launch": "e4313183e2d865e32ee90a6459cfed191479e3aa6466014db47dd94a1cad99a0"
+  },
+  "experiment_implementation_final": {
+    "encoder_state.py": "71026be27ba9aa73a84f16db5d700b1ae438740e40b0a4b7ed5e264bad7e3773",
+    "encoder_matrix.py": "d05c3ee85dee63c58eb44ab54047d6c86c7e0d73d50939219fce63a65b921188",
+    "compare_combinations.py": "95b09cf4311367d3292b5867347772777c8a14359c131718b3976de4c60a9372",
+    "historical_matrix.py": "32b1ff0d085589f67a680be5f0672b96c6285fda2698b762aac921a23435a764",
+    "run_job.sh": "43ecfe0198feda98b26e0e77e4ecdff09ca337306f459abf55c53c4fb6c0befc",
+    "campaign.py": "e07b5a9a27e48f4f3574cff6b22bfe2e2e1eca94c29b375752ed1114d90286b3",
+    "encoder_bringup.launch": "e4313183e2d865e32ee90a6459cfed191479e3aa6466014db47dd94a1cad99a0"
+  },
+  "qualification_rules": "3 mm pre-roll RMS; gross starts over 50 mm excluded; action must succeed; feedforward must be active when selected; at least 430 pose samples per trial.",
+  "independent_recheck_setup": "Fresh simulation; reuse the initial verified trajectory and latch before the sole trial. For some rechecks a failed pre-roll aborted before issuing the waveform.",
+  "verification": {
+    "qualified_cells": 300,
+    "scored_cells": 415,
+    "planned_cells": 432,
+    "rechecked_cells": 151,
+    "qualified_after_recheck": 19,
+    "prefiltered_rechecks": 117,
+    "max_recomputed_rms_delta_mm": 3.5244573304282767e-07,
+    "recorded_base_time_series": 205,
+    "median_sample_hz": 49.99999999997442,
+    "min_median_hz_by_run": 49.99999999997442,
+    "max_median_hz_by_run": 50.000000000045475
+  }
+}
