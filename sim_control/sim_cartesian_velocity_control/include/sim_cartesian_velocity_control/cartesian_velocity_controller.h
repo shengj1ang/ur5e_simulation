@@ -259,6 +259,32 @@ private:
   std::array<double, 3> inertia_feedforward_gain_{{1.0, 1.0, 1.0}};
   std::array<bool, 3> inertia_project_translation_{{false, false, false}};
   double inertia_alignment_threshold_ = 0.64;
+
+  /** A learned correction on the model torque, in joint space.
+   *
+   * inertia_feedforward_gain_ is one scalar per base axis, so it can only
+   * lengthen or flip the torque computeInertialTorque() already produced; it
+   * cannot rotate it, and a cross-axis or phase error is exactly what it
+   * cannot express. These two matrices can: each is joints x 3, mapping the
+   * base acceleration and its rate of change to a joint torque that is added
+   * to the model's own, upstream of the 25 mrad bound and the servo
+   * inversion, so the correction is held to the same actuator limit.
+   *
+   * Both default to zero, which reproduces the model alone exactly. They are
+   * fitted off-line against the tool error the model leaves behind, on
+   * training phase seeds only - see docs/experiments/forward_model_y. The rate
+   * term is what carries phase, and it is filtered at the carriage's own
+   * 20.61 Hz: a correction asked for above the carriage's natural frequency
+   * cannot be answering carriage motion.
+   */
+  Eigen::MatrixXd inertia_correction_acceleration_;
+  Eigen::MatrixXd inertia_correction_rate_;
+  bool inertia_correction_enabled_ = false;
+  double inertia_correction_low_pass_hz_ = 20.61;
+  KDL::JntArray correction_torque_;
+  KDL::Vector base_acceleration_rate_ = KDL::Vector::Zero();
+  KDL::Vector last_base_acceleration_ = KDL::Vector::Zero();
+  ros::Time last_base_acceleration_stamp_;
   std::vector<double> joint_proportional_gain_;
   std::vector<double> joint_damping_;
   KDL::JntArray inertial_offset_;

@@ -347,6 +347,22 @@ def main():
             write_trace(trace / "tip.csv", ["t", "x", "y", "z", "qx", "qy", "qz", "qw"], tip)
             write_trace(trace / "command.csv", ["t", "vy_command", "ay_input", "ay_published"], commands)
             write_trace(trace / "target.csv", ["x", "y", "z", "qx", "qy", "qz", "qw"], [trial_reference])
+            # The controller's own view of the cycle, which is what an
+            # output-side correction has to be fitted against: the model torque
+            # it asked for, the learned correction added to it, and the offset
+            # the servo inversion turned the pair into. Without this the
+            # relationship between the published base acceleration and the
+            # torque the model derives from it has to be re-derived from the
+            # kinematics instead of simply read off.
+            if diag:
+                fields = ("inertial_torque", "correction_torque", "inertial_offset",
+                          "final_position")
+                names = ["t", "active"] + [f"{field}_{j}" for field in fields
+                                           for j in range(len(diag[0].joint_names))]
+                write_trace(trace / "diagnostics.csv", names,
+                            [(msg.header.stamp.to_sec(), float(msg.active),
+                              *msg.inertial_torque, *msg.correction_torque,
+                              *msg.inertial_offset, *msg.final_position) for msg in diag])
             recover = recovery_time(tip, trial_reference, end, 1.0)
             recover_loose = recovery_time(tip, trial_reference, end, 6.0)
             rows.append(dict(mode=args.mode, family=args.family, case=name,

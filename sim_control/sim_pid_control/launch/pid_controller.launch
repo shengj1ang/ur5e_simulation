@@ -34,6 +34,18 @@
        best scalar weight is pose dependent - see the gain's comment there.
        loadInertiaWeights() reads it once at init. -->
   <arg name="inertia_project_translation" default=""/>
+  <!-- The learned correction on the model torque, each a flat list of three
+       numbers per joint, row major, e.g. "[0, 0, 0, 0, 0, 0, ...]". Empty
+       leaves them at zero, which is the model on its own and is what every
+       archived result was measured with. inertia_correction_acceleration
+       multiplies the base acceleration, inertia_correction_rate its rate of
+       change, which is the term that carries phase. loadInertiaWeights() reads
+       them once at init, so a scan needs one launch per point. -->
+  <arg name="inertia_correction_acceleration" default=""/>
+  <arg name="inertia_correction_rate" default=""/>
+  <!-- Corner for the rate term's one-pole, in Hz. Empty keeps the controller's
+       20.61, the carriage's own loop frequency. -->
+  <arg name="inertia_correction_low_pass_hz" default=""/>
   <!-- Virtual joint PD coefficients for the torque-to-position mapping, for a
        kinematic comparison that has no Gazebo arm servo to invert. Loaded
        below, after sim_vel_controller.yaml, so a caller does not have to
@@ -92,6 +104,15 @@
   <rosparam param="sim_cartesian_velocity_controller_sim/inertia_project_translation"
              subst_value="true"
              if="$(eval arg('inertia_project_translation') != '')">$(arg inertia_project_translation)</rosparam>
+  <rosparam param="sim_cartesian_velocity_controller_sim/inertia_correction_acceleration"
+             subst_value="true"
+             if="$(eval arg('inertia_correction_acceleration') != '')">$(arg inertia_correction_acceleration)</rosparam>
+  <rosparam param="sim_cartesian_velocity_controller_sim/inertia_correction_rate"
+             subst_value="true"
+             if="$(eval arg('inertia_correction_rate') != '')">$(arg inertia_correction_rate)</rosparam>
+  <param name="sim_cartesian_velocity_controller_sim/inertia_correction_low_pass_hz"
+         type="double" value="$(arg inertia_correction_low_pass_hz)"
+         if="$(eval arg('inertia_correction_low_pass_hz') != '')"/>
   <rosparam file="$(arg inertia_reference_pd_file)" command="load"
             ns="sim_cartesian_velocity_controller_sim/inertia_reference_pd"
             if="$(eval arg('inertia_reference_pd_file') != '')"/>

@@ -526,6 +526,8 @@ bool CartesianVelocityControllerSim::init(hardware_interface::PositionJointInter
 
   const unsigned int joints = kdl_chain_.getNrOfJoints();
   inertial_offset_.resize(joints);
+  correction_torque_.resize(joints);
+  KDL::SetToZero(correction_torque_);
   reference_acceleration_.resize(joints);
   projected_offset_.resize(joints);
   translation_torque_.resize(joints);
@@ -555,6 +557,7 @@ bool CartesianVelocityControllerSim::init(hardware_interface::PositionJointInter
   state.inertial_offset.resize(state.joint_names.size());
   state.inertial_torque.resize(state.joint_names.size());
   state.commanded_torque.resize(state.joint_names.size());
+  state.correction_torque.resize(state.joint_names.size());
   state.torque_clip_count.resize(state.joint_names.size());
   state.tool_torque.resize(state.joint_names.size());
   state.field_torque.resize(state.joint_names.size());
@@ -679,6 +682,53 @@ bool CartesianVelocityControllerSim::loadInertiaWeights(ros::NodeHandle& n)
       return false;
     }
   }
+
+  // The learned correction, two joints-by-3 matrices flattened row major, the
+  // same layout the PID profiles use for K_p. Absent means zero, which is the
+  // model on its own. See the header for what they are for.
+  // The servo gains are read after this, so take the count from the chain.
+  const std::size_t joints = kdl_chain_.getNrOfJoints();
+  const auto matrix = [&](const std::string& name, Eigen::MatrixXd& into) {
+    into.setZero(joints, 3);
+    XmlRpc::XmlRpcValue value;
+    if (!n.getParam(name, value))
+      return true;
+    if (value.getType() != XmlRpc::XmlRpcValue::TypeArray ||
+        std::size_t(value.size()) != 3 * joints)
+    {
+      ROS_ERROR("%s takes %zu numbers, one row of three per joint", name.c_str(), 3 * joints);
+      return false;
+    }
+    for (std::size_t i = 0; i < joints; ++i)
+      for (int axis = 0; axis < 3; ++axis)
+      {
+        XmlRpc::XmlRpcValue& entry = value[int(3 * i) + axis];
+        if (!numeric(entry) || !std::isfinite(number(entry)))
+        {
+          ROS_ERROR("%s must be finite numbers", name.c_str());
+          return false;
+        }
+        into(long(i), axis) = number(entry);
+      }
+    return true;
+  };
+  if (!matrix("inertia_correction_acceleration", inertia_correction_acceleration_) ||
+      !matrix("inertia_correction_rate", inertia_correction_rate_))
+    return false;
+  n.param("inertia_correction_low_pass_hz", inertia_correction_low_pass_hz_, 20.61);
+  if (!std::isfinite(inertia_correction_low_pass_hz_) || inertia_correction_low_pass_hz_ <= 0.0)
+  {
+    ROS_ERROR("inertia_correction_low_pass_hz must be positive");
+    return false;
+  }
+  inertia_correction_enabled_ = (inertia_correction_acceleration_.array() != 0.0).any() ||
+                               (inertia_correction_rate_.array() != 0.0).any();
+  if (inertia_correction_enabled_)
+    ROS_INFO("Inertial feedforward: learned correction on, |C_a| %.4f, |C_adot| %.4f, "
+             "rate filtered at %.2f Hz",
+             inertia_correction_acceleration_.cwiseAbs().maxCoeff(),
+             inertia_correction_rate_.cwiseAbs().maxCoeff(),
+             inertia_correction_low_pass_hz_);
   return true;
 }
 
@@ -1243,6 +1293,43 @@ void CartesianVelocityControllerSim::writeVelocityCommands(const ros::Time& time
       computeRotationTorque(rotation_requested, omega, alpha, gravity_delta);
   const bool translation_active = translation_valid && compensation.any();
   const bool compensate_inertia = translation_active || rotation_valid;
+
+  // The learned correction. Differentiate the base acceleration on its own
+  // stamps, not on the control period: the input arrives at 200 Hz and this
+  // loop runs at 250, so differencing every cycle would read a zero on the
+  // cycles that see the same sample again. One pole, same discretisation as
+  // the training side's acceleration_model.one_pole.
+  if (inertia_correction_enabled_ && fresh_input)
+  {
+    if (!last_base_acceleration_stamp_.isZero() && input->stamp > last_base_acceleration_stamp_)
+    {
+      const double gap = (input->stamp - last_base_acceleration_stamp_).toSec();
+      const double alpha = -std::expm1(-2.0 * M_PI * inertia_correction_low_pass_hz_ * gap);
+      const KDL::Vector raw = (input->linear - last_base_acceleration_) / gap;
+      base_acceleration_rate_ += alpha * (raw - base_acceleration_rate_);
+    }
+    if (input->stamp != last_base_acceleration_stamp_)
+    {
+      last_base_acceleration_ = input->linear;
+      last_base_acceleration_stamp_ = input->stamp;
+    }
+  }
+  else
+  {
+    base_acceleration_rate_ = KDL::Vector::Zero();
+    last_base_acceleration_stamp_ = ros::Time();
+  }
+  KDL::SetToZero(correction_torque_);
+  if (inertia_correction_enabled_ && compensate_inertia && fresh_input)
+  {
+    Eigen::Vector3d acceleration(input->linear.x(), input->linear.y(), input->linear.z());
+    Eigen::Vector3d rate(base_acceleration_rate_.x(), base_acceleration_rate_.y(),
+                         base_acceleration_rate_.z());
+    correction_torque_.data = inertia_correction_acceleration_ * acceleration +
+                              inertia_correction_rate_ * rate;
+    if (!correction_torque_.data.allFinite())
+      KDL::SetToZero(correction_torque_);
+  }
   if (inertia_feedforward_enabled_)
   {
     KDL::SetToZero(legacy_torque_);
@@ -1323,7 +1410,10 @@ void CartesianVelocityControllerSim::writeVelocityCommands(const ros::Time& time
       const double torque_limit = p * 0.025;
       // Already weighted, one weight per base axis.
       const double model_torque = compensate_inertia ? inertial_torque_(i) : 0.0;
-      const double requested_torque = lead_limited ? 0.0 : model_torque;
+      // The learned correction rides on the model's own request, so it meets
+      // the same torque bound and the same servo inversion below, and it is
+      // dropped with the model term whenever the joint cannot follow.
+      const double requested_torque = lead_limited ? 0.0 : model_torque + correction_torque_(i);
       const double torque = std::max(-torque_limit, std::min(torque_limit, requested_torque));
       if (torque != requested_torque)
       {
@@ -1346,6 +1436,7 @@ void CartesianVelocityControllerSim::writeVelocityCommands(const ros::Time& time
         state->inertial_torque[i] = compensate_inertia ?
             (attitude_fresh ? inertial_torque_(i) : model_torque_(i)) : 0.0;
         state->commanded_torque[i] = torque;
+        state->correction_torque[i] = compensate_inertia ? correction_torque_(i) : 0.0;
         state->torque_clip_count[i] = torque_clip_count_[i];
         // The three pieces, so a sign error in one is visible. Only the
         // six-axis law fills them; the translation law leaves them zero.

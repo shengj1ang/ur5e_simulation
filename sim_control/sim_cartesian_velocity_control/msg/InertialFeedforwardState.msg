@@ -6,6 +6,7 @@ bool active
 float64[] inertial_offset    # position offset added to the command, rad
 float64[] inertial_torque    # legacy model or six_dof weighted request, before joint limits, N*m
 float64[] commanded_torque  # bounded input to the position mapping, N*m
+float64[] correction_torque # learned joints-by-3 correction on the model torque, N*m
 uint32[] torque_clip_count  # per-joint clipping events since the controller started
 bool static_mapping        # experimental torque / P conversion is selected
 

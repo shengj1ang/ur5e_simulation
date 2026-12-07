@@ -108,6 +108,17 @@ fi
 if [[ -n ${UR5E_STAGE4_INERTIA_PROJECT:-} ]]; then
     gate+=("inertia_project_translation:=$UR5E_STAGE4_INERTIA_PROJECT")
 fi
+# The learned correction on the model torque, each a flat row-major list of
+# three numbers per joint. Empty leaves it at zero, the model on its own.
+for key in ACCELERATION RATE; do
+    var="UR5E_STAGE4_INERTIA_CORRECTION_$key"
+    if [[ -n ${!var:-} ]]; then
+        gate+=("inertia_correction_${key,,}:=${!var}")
+    fi
+done
+if [[ -n ${UR5E_STAGE4_INERTIA_CORRECTION_HZ:-} ]]; then
+    gate+=("inertia_correction_low_pass_hz:=$UR5E_STAGE4_INERTIA_CORRECTION_HZ")
+fi
 setsid roslaunch --sigint-timeout=3 --sigterm-timeout=2 \
     "$pid_package/launch/pid_controller.launch" \
     "base_feedforward_mode:=$mode" \
