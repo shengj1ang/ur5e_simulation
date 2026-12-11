@@ -5,6 +5,15 @@
 #                  <seconds> [pose] [cameras]
 #
 # `cameras` is a comma separated subset of wide,macro and defaults to both.
+#
+# UR5E_TONE_CONFIG points at a multisine YAML and replaces the single tone with
+# the waveform in that file - see machine_drive.yaml, which is the fixed
+# signature the current closed-loop grids are driven by. It works on every
+# side, the baseline included: the stimulus is not part of what is being
+# compared, both workspaces' disturbance nodes publish the same
+# Float64MultiArray on /gantry_velocity_controller/command, and only today's
+# node can read such a file, so that is the one that runs. Nothing in
+# ~/ur5e_old_ws is edited or rebuilt for it.
 # Each camera owes 30 frames a simulated second, and at the real-time factor the
 # baseline needs the pair cannot render them all, so a segment records only the
 # camera it is cut from.
@@ -214,18 +223,52 @@ rostopic echo -p /ee_pose_ground_truth   >"$out/ee.csv"   2>/dev/null & pids+=($
 rostopic echo -p /base_pose_ground_truth >"$out/base.csv" 2>/dev/null & pids+=($!)
 sleep 2
 
-{ echo "axis=$axis amplitude=$amplitude frequency=$frequency duration=$seconds pose=$pose"
+config=${UR5E_TONE_CONFIG:-}
+if [[ -n $config ]]; then
+    [[ -r $config ]] || { echo "cannot read the waveform file $config" >&2; exit 2; }
+    config=$(cd "$(dirname "$config")" && pwd)/$(basename "$config")
+    # The file carries the whole waveform, its duration included, so the wait
+    # is its own length rather than the single tone's.
+    wait_for=$(python3 - "$config" "$seconds" <<'EOF'
+import sys, yaml
+c = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+total = float(c.get("ramp_up", 1.0)) + float(c["duration"]) + float(c.get("ramp_down", 1.0))
+print("%.3f" % max(total, float(sys.argv[2])))
+EOF
+)
+else
+    wait_for=$seconds
+fi
+
+{ if [[ -n $config ]]; then
+      echo "waveform=$config sha256=$(sha256sum "$config" | cut -d' ' -f1)"
+      echo "duration=$wait_for pose=$pose"
+  else
+      echo "axis=$axis amplitude=$amplitude frequency=$frequency duration=$seconds pose=$pose"
+  fi
   echo "side=$side six_dof=$six_dof update_rate=$rate cameras=$cameras"; } >"$out/pane.txt"
 
-roslaunch sim_bringup gantry_disturbance.launch \
-    six_dof_gantry:="$six_dof" \
-    axis:="$axis" amplitude:="$amplitude" frequency:="$frequency" \
-    duration:="$seconds" ramp:=1.0 >"$out/disturbance.log" 2>&1 &
+if [[ -n $config ]]; then
+    # Today's generator, whichever arm is under test. The subshell sources
+    # the current workspace on top of this pane's, so `sim_bringup` resolves
+    # to the node that can read a multisine file; ROS_MASTER_URI and
+    # ROS_LOG_DIR are inherited, so it joins this pane's own master and is
+    # torn down with it.
+    ( source /opt/ros/noetic/setup.bash
+      source "$HOME/ur5e_sim_ws/devel/setup.bash"
+      exec roslaunch sim_bringup gantry_disturbance.launch \
+          six_dof_gantry:="$six_dof" config:="$config" ) >"$out/disturbance.log" 2>&1 &
+else
+    roslaunch sim_bringup gantry_disturbance.launch \
+        six_dof_gantry:="$six_dof" \
+        axis:="$axis" amplitude:="$amplitude" frequency:="$frequency" \
+        duration:="$seconds" ramp:=1.0 >"$out/disturbance.log" 2>&1 &
+fi
 pids+=($!)
 
 # Simulated time runs slower than wall time here, so wait on the clock that
 # matters. rospy.Time.now() reads zero until the first /clock arrives.
-python3 - "$seconds" <<'PY'
+python3 - "$wait_for" <<'PY'
 import sys, rospy
 rospy.init_node("tone_timer", anonymous=True)
 target = float(sys.argv[1]) + 4.0
