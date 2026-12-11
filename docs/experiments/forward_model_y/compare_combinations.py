@@ -59,37 +59,111 @@ SINGLE_TONES = (1.48, 3.17)
 PULSE_WIDTHS = (.30, .15)
 PULSE_GAPS = (1.2, 1.5)
 FAMILIES = ("multisine", "single", "pulse")
+# The commanded peak Y velocity every grid so far has been driven at. It is
+# also where the 4 m/s2 command-acceleration cap starts to bind, so --peak
+# only ever lowers it: a smaller request passes through the catalogue
+# untouched and keeps the carriage inside the joint servos' linear range,
+# which is the one thing moving the band did not do.
+DEFAULT_PEAK = .20
+# The narrow-band variant of the grid, selected with --band. Nothing about the
+# comparison changes; only where the disturbance sits moves. Below about 1 Hz
+# the arm's position feedback absorbs the base motion on its own and the
+# inertial feedforward has little left to add; above about 5 Hz the joint
+# servos are past their corner and into their resonance, so a correct torque
+# does not reach the tool. The broadband spectra above cross both edges, which
+# spends most of the disturbance where no feedforward can be measured.
+#
+# The spectra are the band catalogue's test split, so a residual fitted on that
+# collection has never seen them; the closed loop then draws its own phases
+# from its own seeds on top of that. The single tones are the middle of each
+# spectrum, as they are for the broadband grid.
+BAND_SPECTRA = profiles.BAND_CLOSED_LOOP_SPECTRA
+BAND_SINGLE_TONES = (3.25, 3.90)
+
+# The fixed-signature variant of the grid, selected with --machine. It answers
+# the objection that both grids above share: they draw a fresh phase seed per
+# run, and in places a fresh tone set, so how hard a run is depends on the
+# draw. A real base disturbance is not like that - machine vibration sits at
+# frequencies the plant fixes and does not move between runs - and the draw
+# has a measurable cost here. At a requested 0.20 m/s the 4 m/s^2
+# command-acceleration cap clips the two band spectra to 0.2000 and 0.1831 m/s,
+# so the cases being compared are not even driven at the same amplitude.
+#
+# Under --machine the tones and the phases are constants in profiles.py, the
+# phases were chosen to put the acceleration cap out of reach, and both cases
+# realise exactly the peak they are asked for. Difficulty is then one knob,
+# --peak, usable over the whole 0 to 0.30 m/s command range instead of only
+# downwards from 0.20.
+#
+# The two cases differ in structure rather than in numbers: `drive` is a pure
+# harmonic stack and so periodic within a run, `hall` is five unrelated tones
+# and so periodic only over the whole window. A learnt residual that helps on
+# the first and not the second learnt the period, not the response.
+#
+# Both span about 1 to 7 Hz. The band is wide because the ceiling on what any
+# feedforward can remove was measured on four archived grids and tracked the
+# drive's width, not its amplitude; profiles.py carries that table and the
+# reasoning. One tone set is selected per session, not per run, and which one
+# depends on profiles.MACHINE_ON_MODE - set UR5E_MACHINE_ON_MODE=1 in the
+# environment to add a line on the 1.954 Hz shoulder_pan mode and nothing
+# else. That flag is read inside profiles.machine_closed_loop, so --machine
+# here means the same thing either way and session.json records the tones and
+# phases that were actually driven.
+MACHINE_SIGNATURES = profiles.machine_signatures()
 
 
-def linear_configuration(family, seed, index):
+def linear_configuration(family, seed, index, band=False, peak=DEFAULT_PEAK,
+                         machine=False):
     """One case's commanded Y velocity, in whichever stimulus family is asked for.
 
     `seed` only draws phases, and only the multisine has phases to draw; the
     other two carry it so that every trial still records which draw it belongs
     to and so the three families pair up case for case.
+
+    Under `machine` the Y axis draws nothing: its tones and phases are
+    constants, so `seed` is ignored for this axis and the run carries no seed
+    key at all. The rotation column still draws from it, which is the only
+    reason --seeds is still required.
     """
+    if machine:
+        if family != "multisine":
+            raise ValueError("the machine profile is its own stimulus family")
+        return profiles.machine_closed_loop(index, peak)
     if family == "multisine":
         rows = []
-        profiles.add_seed_study_multisine(rows, "test", (SPECTRA[index],), seed, (.20,))
+        spectra = BAND_SPECTRA if band else SPECTRA
+        profiles.add_seed_study_multisine(rows, "test", (spectra[index],), seed, (peak,))
         return rows[0]
     if family == "single":
+        tones = BAND_SINGLE_TONES if band else SINGLE_TONES
         return dict(run=f"combination_{index + 1}_single", family="single", split="test",
-                    holdout="", duration=10., frequency=SINGLE_TONES[index], peak=.20, seed=seed)
+                    holdout="", duration=10., frequency=tones[index], peak=peak, seed=seed)
+    if band:
+        raise ValueError("the pulse family is wideband by construction")
+    if peak != DEFAULT_PEAK:
+        raise ValueError("the pulse family carries its own peak velocity")
     return dict(run=f"combination_{index + 1}_pulse", family="pulse", split="test",
                 holdout="", duration=10., width=PULSE_WIDTHS[index],
                 gap=PULSE_GAPS[index], peak=.30, seed=seed)
 
 
-def configurations(seeds, family="multisine"):
+def configurations(seeds, family="multisine", band=False, peak=DEFAULT_PEAK,
+                   machine=False):
     """The four cases: two phase draws, each with and without base rotation.
 
     Rotation stays the same multisine in every family. The column it feeds is
     "is the base turning as well", and holding it fixed keeps that question the
-    same one whichever way the Y axis is being driven.
+    same one whichever way the Y axis is being driven. --band and --machine
+    move the Y axis only, for the same reason: the rotation column has to stay
+    comparable with the broadband runs. Rotation is also the one place a phase
+    draw is still wanted, which is why --seeds survives --machine: two
+    rotation draws are what make the two cases independent repeats of the "is
+    the base turning as well" question, while the Y axis they sit on top of is
+    now identical from run to run.
     """
     cases = {}
     for index, seed in enumerate(seeds):
-        linear = linear_configuration(family, seed, index)
+        linear = linear_configuration(family, seed, index, band, peak, machine)
         for mixed in (False, True):
             name = f"{'mixed' if mixed else 'translation'}_{index + 1}"
             cases[name] = dict(linear=linear, angular=angle_configuration(seed, index) if mixed else None)
@@ -234,6 +308,17 @@ def main():
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--seeds", type=int, nargs=2, required=True)
     parser.add_argument("--pose", default=DEFAULT_POSE)
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--band", action="store_true",
+                         help="drive the Y axis inside 2 to 5 Hz instead of the broadband spectra")
+    profile.add_argument("--machine", action="store_true",
+                         help="drive the Y axis with the two fixed machine signatures: no "
+                              "phase or spectrum draw, every case driven at exactly --peak, "
+                              "and --peak usable up to the %.2f m/s command limit"
+                              % profiles.MACHINE_PEAK_CEILING)
+    parser.add_argument("--peak", type=float, default=DEFAULT_PEAK,
+                        help="commanded peak Y velocity in m/s; the default is where the "
+                             "command-acceleration cap binds, so only lower values do anything")
     parser.add_argument("--family", choices=FAMILIES, default="multisine",
                         help="stimulus family for the Y axis; rotation stays multisine")
     subset = parser.add_mutually_exclusive_group()
@@ -253,7 +338,18 @@ def main():
         if args.reset_probe or args.smoke:
             parser.error("use --only-seed or --only-cell to select a feedback-only subset")
         options = [("second_order", "none")]
-    cases = configurations(args.seeds, args.family)
+    if args.machine and args.family != "multisine":
+        parser.error("--machine is its own stimulus family; leave --family at multisine")
+    # The seeded profiles are already at the acceleration cap at DEFAULT_PEAK, so
+    # --peak can only lower them. The machine signatures are phased to keep the
+    # cap out of reach, so there --peak is a real knob in both directions and the
+    # only limit is the command velocity itself.
+    ceiling = profiles.MACHINE_PEAK_CEILING if args.machine else DEFAULT_PEAK
+    if args.peak > ceiling:
+        parser.error("--peak above %.2f m/s %s" % (ceiling,
+                     "is past the command velocity limit" if args.machine
+                     else "only hits the command-acceleration cap"))
+    cases = configurations(args.seeds, args.family, args.band, args.peak, args.machine)
     case_order = {name: index for index, name in enumerate(cases)}
     slots = {name: 8 * index % 40 for name, index in case_order.items()}
     if args.only_cell:
@@ -312,7 +408,9 @@ def main():
     recorder.neutral = recorder.base[-1][2]
     rospy.loginfo("world reference %s", reference[:3])
     (args.out / "session.json").write_text(json.dumps(dict(mode=args.mode, pose=args.pose,
-        family=args.family, cases=cases, reference=reference.tolist(), neutral_y=recorder.neutral,
+        family=args.family, band=args.band, machine=args.machine, peak=args.peak,
+        cases=cases, reference=reference.tolist(),
+        neutral_y=recorder.neutral,
         reference_pd=reference_pd), indent=2), encoding="utf-8")
 
     rows = []
@@ -367,7 +465,7 @@ def main():
             recover_loose = recovery_time(tip, trial_reference, end, 6.0)
             rows.append(dict(mode=args.mode, family=args.family, case=name,
                              estimator=estimator, residual=residual,
-                             phase_seed=cases[name]["linear"]["seed"], start_offset_mm=offset,
+                             phase_seed=cases[name]["linear"].get("seed"), start_offset_mm=offset,
                              pre_roll_rms_mm=quiet["position_rms_mm"],
                              base_velocity_rms=float(np.sqrt(np.mean(in_window[:,4]**2))),
                              base_omega_rms=float(np.sqrt(np.mean(np.sum(in_window[:,5:]**2, axis=1)))),
