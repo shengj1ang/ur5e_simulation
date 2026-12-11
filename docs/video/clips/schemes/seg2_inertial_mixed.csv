@@ -1,0 +1,3 @@
+segment,pane,label,case,phase_seed,profile,mode,residual,estimator,rms_mm,trials_csv_rms_mm,pre_roll_rms_mm,start_offset_mm,centre_offset_mm,fallback_steps,target_x_m,target_y_m,target_z_m,first_frame,begin_sim_s,end_sim_s,wide_mm_per_px,macro_mm_per_px
+六轴惯性前馈对照｜叠加三轴转动的混合扰动,p6_np_mixed,六轴惯性前馈 关,mixed_1,1154169960,np,off,none,second_order,13.875,13.875,0.709,0.469,0.000,0,-0.565897,0.138059,1.614684,342,260.108,270.108,0.7812,0.1953
+六轴惯性前馈对照｜叠加三轴转动的混合扰动,p7_np_six_dof_mixed,"六轴惯性前馈 开，增益 [1, 1, 1]",mixed_1,1154169960,np,six_dof,none,second_order,13.921,13.921,0.116,0.747,0.000,0,-0.563580,0.137494,1.610922,336,259.628,269.628,0.7812,0.1953

@@ -1,0 +1,4 @@
+segment,pane,label,case,phase_seed,profile,mode,residual,estimator,rms_mm,trials_csv_rms_mm,pre_roll_rms_mm,start_offset_mm,centre_offset_mm,fallback_steps,target_x_m,target_y_m,target_z_m,first_frame,begin_sim_s,end_sim_s,wide_mm_per_px,macro_mm_per_px
+岭回归与 MLP 残差对照,p3_np_six_dof,无残差,translation_1,1154169960,np,six_dof,none,second_order,10.779,10.779,0.115,0.963,0.000,0,-0.563311,0.137570,1.610304,336,260.100,270.100,0.7812,0.1953
+岭回归与 MLP 残差对照,p4_np_six_dof_ridge,＋岭回归残差,translation_1,1154169960,np,six_dof,ridge,second_order,10.084,10.084,1.165,0.899,0.000,1,-0.570067,0.134519,1.623380,336,259.500,269.500,0.7812,0.1953
+岭回归与 MLP 残差对照,p5_np_six_dof_mlp128,＋MLP-128 残差,translation_1,1154169960,np,six_dof,mlp128,second_order,8.863,8.863,0.648,0.281,0.000,0,-0.565360,0.136579,1.614340,339,259.500,269.500,0.7812,0.1953
