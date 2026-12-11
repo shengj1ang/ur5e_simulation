@@ -56,6 +56,18 @@ def main():
                         help="physics steps per second; below 1/time_step this "
                              "slows the simulation down so the camera sensors "
                              "can render every frame they owe. 0 leaves it alone.")
+    parser.add_argument("--cameras", default="wide,macro",
+                        help="comma separated: wide, macro, or both. Each owes "
+                             "30 frames a simulated second, so spawning only "
+                             "the one a segment uses is what lets the "
+                             "simulation run fast enough for the baseline "
+                             "while every frame is still rendered.")
+    parser.add_argument("--gantry", default="load", choices=("load", "running"),
+                        help="load: load and start the gantry velocity "
+                             "controller, which is what the baseline and the "
+                             "three-axis bringup need. running: it is already "
+                             "up, as the six_dof bringup's own spawner leaves "
+                             "it, and loading it again would fail.")
     args = parser.parse_args(rospy.myargv()[1:])
 
     rospy.init_node("stage", anonymous=True)
@@ -66,8 +78,9 @@ def main():
     rospy.wait_for_service("/controller_manager/load_controller", timeout=30.0)
     load = rospy.ServiceProxy("/controller_manager/load_controller", LoadController)
 
-    assert load(GANTRY).ok, "could not load the gantry controller"
-    assert switch([GANTRY], [], 2, False, 5.0).ok, "could not start the gantry controller"
+    if args.gantry == "load":
+        assert load(GANTRY).ok, "could not load the gantry controller"
+        assert switch([GANTRY], [], 2, False, 5.0).ok, "could not start the gantry controller"
 
     client = actionlib.SimpleActionClient(f"/{TRAJECTORY}/follow_joint_trajectory",
                                           FollowJointTrajectoryAction)
@@ -109,16 +122,18 @@ def main():
         spawn = rospy.ServiceProxy(spawn_name, SpawnModel)
         # The wide camera frames the tool and the arm below it, so it is aimed
         # a little under the tool rather than at the midpoint of the whole arm.
+        wanted = tuple(name.strip() for name in args.cameras.split(",") if name.strip())
         sdf = scene.build((t.x, t.y, t.z), args.frames,
                           wide_centre=(t.x, t.y, t.z - 0.12),
-                          rod_axis=args.rod_axis)
+                          rod_axis=args.rod_axis, cameras=wanted)
         Path(args.frames).mkdir(parents=True, exist_ok=True)
         Path(args.frames, "rig.sdf").write_text(sdf)
         result = spawn("video_rig", sdf, "", PoseStamped().pose, "world")
         assert result.success, result.status_message
         print(f"RIG_SPAWNED sim_time={rospy.Time.now().to_sec():.3f}", flush=True)
         for name, mm in scene.scales().items():
-            print(f"SCALE {name} {mm:.4f} mm_per_px", flush=True)
+            if name in wanted:
+                print(f"SCALE {name} {mm:.4f} mm_per_px", flush=True)
 
     if args.max_update_rate > 0:
         from gazebo_msgs.srv import GetPhysicsProperties, SetPhysicsProperties

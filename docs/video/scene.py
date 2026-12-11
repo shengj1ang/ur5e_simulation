@@ -82,8 +82,15 @@ def _camera(name, centre, spec, frames_dir):
 """
 
 
-def build(tip, frames_dir, wide_centre=None, rod_axis="z"):
-    """SDF for the rig, aimed at a tool centre measured in world coordinates."""
+def build(tip, frames_dir, wide_centre=None, rod_axis="z", cameras=("wide", "macro")):
+    """SDF for the rig, aimed at a tool centre measured in world coordinates.
+
+    `cameras` selects which of the two to spawn. Each one owes 30 frames per
+    simulated second, so at a real-time factor of 0.25 the pair owes 15 frames
+    of wall work a second and drops some; a segment only ever uses one of them,
+    and spawning just that one is what lets the simulation run fast enough for
+    the baseline while every frame still gets rendered.
+    """
     x, y, z = tip
     centre = wide_centre or (x, y, z - 0.12)
     # Just in front of the tool as the wide camera sees it, so the arm never
@@ -93,6 +100,11 @@ def build(tip, frames_dir, wide_centre=None, rod_axis="z"):
     # A cylinder stands along its own Z; roll it a quarter turn to lay it
     # along world Y, which is the datum a vertical disturbance needs.
     rod_rpy = "1.5707963 0 0" if rod_axis == "y" else "0 0 0"
+    aimed = dict(wide=(centre, WIDE), macro=((x, y, z), MACRO))
+    unknown = [name for name in cameras if name not in aimed]
+    assert not unknown, f"unknown camera: {unknown}"
+    sensors = "".join(_camera(name, aimed[name][0], aimed[name][1], frames_dir)
+                      for name in cameras)
     return f"""<?xml version="1.0"?>
 <sdf version="1.6">
   <model name="video_rig">
@@ -112,7 +124,7 @@ def build(tip, frames_dir, wide_centre=None, rod_axis="z"):
 
     <link name="cameras">
       <pose>0 0 0 0 0 0</pose>
-{_camera("wide", centre, WIDE, frames_dir)}{_camera("macro", (x, y, z), MACRO, frames_dir)}    </link>
+{sensors}    </link>
   </model>
 </sdf>
 """
