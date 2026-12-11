@@ -299,6 +299,8 @@ def main():
                            help="collect the additional Y-axis training runs only")
     catalogue.add_argument("--seed-study", action="store_true",
                            help="collect the new seed-study training, validation and test runs")
+    catalogue.add_argument("--band-study", action="store_true",
+                           help="collect the 2 to 5 Hz band catalogue only")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--probe", action="store_true",
                         help="report what the bringup publishes, then stop")
@@ -306,6 +308,8 @@ def main():
 
     if args.seed_study:
         runs = profiles.seed_study_catalogue()
+    elif args.band_study:
+        runs = profiles.band_study_catalogue()
     elif args.augment_training:
         runs = profiles.augmentation_catalogue()
     else:

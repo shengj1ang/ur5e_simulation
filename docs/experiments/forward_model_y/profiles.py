@@ -377,6 +377,819 @@ def seed_study_catalogue():
     return [runs[index] for index in order]
 
 
+# --------------------------------------------------------------------------
+# The narrow-band catalogue. 2 to 5 Hz, and nothing else.
+#
+# The broadband catalogue above spends most of its runs where the closed-loop
+# comparison cannot use them. Below about 1 Hz the arm's position feedback
+# absorbs the disturbance on its own, so the inertial feedforward has almost
+# nothing left to contribute; above about 5 Hz the joint servos are past their
+# own corner (2.2 to 3.6 Hz) and into their resonance (4.5 to 7 Hz), so a
+# correct feedforward torque does not reach the tool either. A residual fitted
+# over 0.5 to 8 Hz therefore spends most of its capacity on frequencies that
+# cannot show up in the tool error. This catalogue keeps only the band the
+# closed-loop comparison is driven in, so the fit and the test agree on where
+# the signal is.
+#
+# The amplitudes are chosen as peak command accelerations rather than peak
+# velocities: in this band the 4 m/s^2 cap binds at 0.24 m/s, so three
+# requested velocities would otherwise collapse onto one capped command.
+BAND_LIMITS = (2.0, 5.0)
+
+
+def add_band_multisine(runs, split, spectra, first_seed, peaks, prefix="band"):
+    """Multisine runs inside BAND_LIMITS, one per spectrum and requested peak."""
+    for spectrum in spectra:
+        if not all(BAND_LIMITS[0] <= tone <= BAND_LIMITS[1] for tone in spectrum):
+            raise ValueError("spectrum leaves the band: %s" % (spectrum,))
+        for requested in peaks:
+            index = len(runs) + 1
+            run = dict(run=f"{prefix}_{index:02d}_multisine_{split}", family="multisine",
+                       split=split, holdout="fresh_spectrum" if split == "test" else "",
+                       duration=10.0, tones=spectrum, seed=first_seed, peak=requested)
+            t, v = command(run)
+            acceleration = np.max(np.abs(np.diff(v) / np.diff(t)))
+            run["peak"] *= min(1.0, 0.99 * PEAK_ACCELERATION / acceleration)
+            runs.append(run)
+            first_seed += 1
+
+
+# The two spectra the closed-loop comparison is driven with. They are the test
+# split here, so the residual never sees them during the fit; the closed loop
+# draws its own phases from its own seeds on top of that.
+BAND_CLOSED_LOOP_SPECTRA = ((2.25, 2.85, 3.25, 4.05, 4.70),
+                            (2.55, 3.10, 3.90, 4.45, 4.95))
+
+
+def band_study_catalogue():
+    """Training, validation and test runs confined to the 2 to 5 Hz band."""
+    runs = []
+    add_band_multisine(runs, "train", (
+        (2.00, 2.40, 2.90, 3.50, 4.20), (2.20, 2.70, 3.30, 4.00, 4.80),
+        (2.10, 2.60, 3.60, 4.30, 4.90), (2.50, 3.00, 3.50, 4.00, 4.50),
+        (2.00, 2.80, 3.70, 4.40, 5.00), (2.35, 3.05, 3.75, 4.25, 4.95),
+        (2.05, 2.45, 3.15, 3.85, 4.65), (2.30, 2.90, 3.40, 4.10, 4.60),
+    ), 7101, (0.08, 0.14, 0.20))
+    add_band_multisine(runs, "val", (
+        (2.15, 2.75, 3.45, 4.15, 4.85), (2.45, 2.95, 3.55, 4.35, 4.75),
+    ), 7301, (0.11, 0.17))
+    add_band_multisine(runs, "test", BAND_CLOSED_LOOP_SPECTRA, 7501, (0.12, 0.20))
+    singles = {"train": (2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0),
+               "val": (2.8, 4.2), "test": (3.25, 3.90)}
+    for split in ("train", "val", "test"):
+        for frequency in singles[split]:
+            runs.append(dict(run=f"band_{len(runs) + 1:02d}_single_{split}", family="single",
+                             split=split, holdout="fresh_frequency" if split == "test" else "",
+                             duration=8.0, frequency=frequency,
+                             peak=tone_velocity(frequency, PEAK_VELOCITY)))
+    # Interleave splits and families so they do not inherit different session phases.
+    order = np.random.default_rng(761).permutation(len(runs))
+    return [runs[index] for index in order]
+
+
+# --------------------------------------------------------------------------
+# The fixed-signature catalogue. A named machine, not a random draw.
+#
+# Everything above draws its phases, and in places its tone set, from a
+# per-run seed. A real base disturbance does not work that way. Machine
+# vibration sits at frequencies that are set by the plant - a drive shaft rate
+# and its harmonics, a pump, a press in the next bay - and those frequencies
+# do not move between one run and the next. Redrawing them makes the
+# difficulty of a run an emergent property of the draw instead of something
+# the experiment chose, and it is why the amplitude cap below binds unevenly
+# across the band catalogue's spectra: at the catalogue peak of 0.20 m/s the
+# 4 m/s^2 command-acceleration limit clips each spectrum by a different
+# amount, so the cases being compared are not even driven at the same
+# amplitude.
+#
+# Here the tone sets and the phases are constants. Difficulty is one explicit
+# knob, the requested peak velocity, and it is the only thing that changes
+# between amplitude levels.
+#
+# What this profile is optimised for
+# ----------------------------------
+# Not cleanliness. Cleanliness is a constraint; the objective is the *linear
+# ceiling*, the share of tool error any linear time-invariant feedforward
+# could remove at all. That ceiling was measured on four grids already in the
+# archive, with no new simulation, by splitting the feedback-only error of a
+# repeated case into the part the command determines (the coherent average
+# over repeats, which bounds any feedforward, nonlinear included) and the
+# scatter about it (which bounds nothing away). Of the determined part, the
+# share sitting in the bins the disturbance occupies bounds any LTI law:
+#
+#     grid        drive            peak   RMS      locked   linear
+#     ff_band     0.58 to 7.63 Hz  0.20   15.190   76.8 %   51.0 %
+#     ff_easy     2 to 5 Hz        0.20   11.605   57.8 %   33.3 %
+#     ff_window   2 to 5 Hz        0.20   11.335   66.9 %   37.1 %
+#     ff_soft     2 to 5 Hz        0.10    9.082   38.4 %   13.5 %
+#
+# The measured feedforward took 35, 35 and 46 per cent of what was available
+# in the three distinct conditions, so the law works at a roughly constant
+# efficiency and what collapsed on the narrow grids was the ceiling, not the
+# law: in ff_soft the best possible linear law could have removed 7.0 per cent
+# of RMS and the real one removed 3.2. A profile with a low ceiling cannot
+# show a win however reproducible it is, which is why the band here spans
+# about 1 to 7 Hz rather than the 1 to 5 Hz this catalogue started at.
+#
+# Where the tones may sit:
+#
+#   above ~1 Hz   below that the arm's own position feedback absorbs the base
+#                 motion unaided, so a feedforward has nothing to add.
+#   below ~7 Hz   the top of the widened band. This is a deliberate change of
+#                 mind, and it costs something: the joint servos corner at
+#                 2.2 to 3.6 Hz and resonate at 4.5 to 7 Hz, so a correct
+#                 compensating torque does not reach the tool much above 5 Hz,
+#                 and the lines each signature puts above that (5.6 and
+#                 7.0 Hz on `drive`, 6.0 Hz on `hall`) are not expected to be
+#                 compensable. They are there because the widest grid measured
+#                 the highest ceiling by a wide margin, and because a tone the
+#                 arm cannot follow still raises the locked share. Whether
+#                 they earn their place is a per-tone question, which is what
+#                 the single-tone family in this catalogue is for.
+#   not 1.8 to 2.1 Hz, unless the mode line is switched on
+#                 the plant holds a lightly damped ~1.94 Hz mode, carried by
+#                 shoulder_pan_joint, which latches into a sustained
+#                 oscillation. See the flag below: this is no longer a
+#                 constant but the default state of one.
+#
+# Outside the excluded band the exclusion is applied to every pairwise sum and
+# difference of the tones as well, not only to the tones themselves, so a
+# quadratic nonlinearity anywhere in the carriage or the servo cannot fold
+# energy onto the mode. That constraint is what makes the feasible tone sets
+# scarce: of the 53 grid points in 1 to 7 Hz that clear the mode, only 648
+# five-tone subsets satisfy it together with band coverage and inharmonicity,
+# and only a handful of those also keep the acceleration cap out of reach.
+#
+# The excluded band alone is narrower than the mode is wide, which is why
+# every tone here is additionally kept at least MACHINE_TONE_MARGIN clear of
+# the mode's centre. The mode is the shoulder_pan servo's own natural
+# frequency: with the six-DOF override p = 600 against that joint's KDL
+# inertia J = 3.98 kg m^2 it sits at sqrt(p/J) = 12.28 rad/s = 1.954 Hz, and
+# the shipped d = 18 against a critical 2 J sqrt(p/J) = 97.7 leaves
+# zeta = 0.18. A resonance that lightly damped has a half-power width of
+# 2 zeta f = 0.70 Hz, so it reaches +-0.35 Hz either side of its centre, well
+# past the +-0.15 Hz the excluded band covers. The realised margins are
+# 0.55 Hz for `drive` (its 1.4 Hz fundamental) and 0.75 Hz for `hall` (its
+# 2.7 Hz tone), both outside that skirt.
+#
+# Two consequences for anyone changing this. Damping the mode does not move
+# it - restoring d only raises zeta, and the frequency stays at 1.954 Hz - so
+# what a damping fix buys is permission to narrow the band towards the centre,
+# not to ignore it. Changing p does move it, to sqrt(p/J)/2pi, and then the
+# band, the margin and the phase tables all have to be recomputed.
+#
+# Every tone is a whole multiple of 0.1 Hz, so a MACHINE_WINDOW-second run
+# holds a whole number of cycles of every tone and each tone lands exactly on
+# a bin of the run's own spectrum. That is what makes "no energy in 1.8 to
+# 2.1 Hz" an exact statement rather than an approximate one: the only thing
+# that puts energy off the tones is the ramp envelope.
+import os
+
+MACHINE_BAND = (1.0, 7.0)
+MACHINE_WINDOW = 10.0        # s, and the period of every signature here
+MACHINE_TONE_GRID = 0.1      # Hz, so every tone is a bin of the run's spectrum
+
+# The mode, the band kept clear of it, and the margin every tone keeps from
+# its centre.
+MACHINE_MODE_HZ = 1.954
+MACHINE_EXCLUDED_BAND = (1.8, 2.1)
+MACHINE_TONE_MARGIN = 0.44
+
+# The flag. The exclusion above is a hypothesis about what makes a grid
+# readable, not a law, and it cuts both ways. Keeping the mode unexcited
+# lowers RMS, which flatters every arm equally; but an unexcited mode still
+# rings, self-excited, and its ring is then scatter rather than signal - it
+# lands in the part of the error no feedforward can touch and it drags the
+# ceiling down with it. The four grids above are consistent with that reading:
+# the one grid whose drive spanned the mode (ff_band, 0.58 to 7.63 Hz) is also
+# the one with a 51 per cent linear ceiling, and within the narrow grids the
+# split between cases is brutal - 92.4 per cent locked where the oscillation
+# stayed quiet against 13.6 per cent where it latched.
+#
+# If that reading is right the exclusion lowers the ceiling on purpose, and
+# the way to find out is to drive the *same* signature with and without a line
+# on the mode and change nothing else. So the on-mode variant of each
+# signature is the clear one plus a single MACHINE_MODE_TONE line - not a
+# different tone set, not a retuned amplitude. Because the velocity weighting
+# is 1/f, every line carries the same acceleration amplitude, so adding one
+# changes the spectrum in exactly one place and rescales the rest by a common
+# factor that machine_report prints. The phases are re-optimised for the
+# six-line set, which is unavoidable: they are what keeps the acceleration cap
+# out of reach, and they are a nuisance parameter either way.
+#
+# MACHINE_MODE_TONE is 2.0 Hz, the grid point nearest the mode, 0.046 Hz above
+# its centre and so well inside the +-0.35 Hz skirt. It is on the 0.1 Hz grid,
+# so it stays an exact bin of the window like every other tone.
+#
+# The flag is read from the environment so a grid can select the variant
+# without touching compare_combinations.py's --machine interface:
+#
+#     UR5E_MACHINE_ON_MODE=1 ./drive_machine.sh ...
+#
+# Both variants are recorded: each run's name carries the suffix and
+# session.json stores the tones and phases that were actually driven, so a
+# session cannot be mistaken for the other variant after the fact.
+MACHINE_MODE_TONE = 2.0
+MACHINE_MODE_TONE_VALUES = {"0": False, "": False, "off": False, "no": False,
+                            "false": False, "1": True, "on": True, "yes": True,
+                            "true": True}
+_requested = os.environ.get("UR5E_MACHINE_ON_MODE", "0").strip().lower()
+if _requested not in MACHINE_MODE_TONE_VALUES:
+    # Loudly, not silently: a typo in the one variable that decides which
+    # experiment is running would otherwise quietly run the other one.
+    raise ValueError("UR5E_MACHINE_ON_MODE=%r is not one of %s"
+                     % (_requested, sorted(MACHINE_MODE_TONE_VALUES)))
+MACHINE_ON_MODE = MACHINE_MODE_TONE_VALUES[_requested]
+
+# The ramp envelope, in seconds at each end of a run. It is the one thing that
+# puts command energy anywhere other than exactly on the tones: the taper
+# widens each line into a skirt, and the skirts of the tones either side of
+# the excluded band reach into it. 1.0 s is kept, for three reasons. It is
+# what every multisine family above uses, so a machine run is comparable with
+# the archived grids; it is quieter at the mode than the grid in service, the
+# band catalogue's first closed-loop spectrum, whose lowest tone is 2.25 Hz,
+# putting 2.0e-02 of its energy in 1.8 to 2.1 Hz with its largest line only
+# 10.4 dB down; and the phases below were optimised for it.
+#
+# A longer ramp is a real option if the mode turns out to need it, but it is
+# not a free parameter. At 1.5 s and 2.0 s the narrow predecessor of `hall` no
+# longer realised the peak it was asked for, because its largest excursion
+# moved into the taper. Changing MACHINE_RAMP means re-running
+# search_machine_phases and replacing the tables; machine_check fails loudly
+# if that is forgotten.
+MACHINE_RAMP = 1.0
+
+# The difficulty knob: the requested peak command velocity, in m/s. Nothing
+# else distinguishes one amplitude level from another.
+#
+# MACHINE_PEAK is the nominal setting, chosen to match the peak every closed
+# loop grid so far has been driven at, so a machine run is comparable with the
+# archived broadband and band grids and with the ceiling table above.
+# MACHINE_PEAK_CEILING is how far the knob can be turned up: it is
+# PEAK_VELOCITY, the absolute command limit, because every signature below was
+# phased so that the 4 m/s^2 command-acceleration cap binds *above* that
+# limit and therefore never binds at all.
+#
+# Widening the band to 7 Hz cost about 15 per cent of that headroom and no
+# more: a tone's acceleration amplitude is 2 pi f times its velocity
+# amplitude, so the top line moving from 4.8 to 7.0 Hz is the expensive part,
+# but with 1/f weighting a fifth line also *adds* velocity amplitude, and the
+# two nearly cancel. `drive` bound at 0.4216 m/s over 1.2 to 4.8 Hz and binds
+# at 0.3592 m/s over 1.4 to 7.0 Hz; the tightest of the four closed-loop
+# variants is `hall` with the mode line out, at 0.3195 m/s. All four stay
+# above PEAK_VELOCITY, so 0.30 m/s is still reachable, and 0.20 m/s - the peak
+# the archived grids used, and the one comparability with them depends on - is
+# realised exactly with well over half the cap unused.
+MACHINE_PEAK = 0.20
+MACHINE_PEAK_CEILING = PEAK_VELOCITY
+
+# The two signatures the closed-loop comparison is driven with: the two linear
+# variants of the paired grid. They are the test split of this catalogue, so a
+# residual fitted on the runs below has never seen either one.
+#
+# They differ in *structure*, not only in numbers, and that is the point of
+# having two:
+#
+#   drive  a pure harmonic stack, a single rotating source at 1.4 Hz with its
+#          2nd, 3rd, 4th and 5th harmonics. It is periodic at 1.4 Hz, so a
+#          10 s run is fourteen repeats of one 0.714 s pattern and a learnt
+#          residual can in principle memorise it.
+#   hall   five unrelated plant tones, no pair within 8% of an integer ratio
+#          and no two gaps equal, so there is no comb structure to latch onto
+#          either. Its composite period is the whole 10 s window, so nothing
+#          repeats inside a run and there is nothing to memorise.
+#
+# If a learnt residual helps on `drive` and not on `hall`, it learnt the
+# period rather than the response. The two share no tone, so a difference
+# between them cannot be read as a difference at one frequency.
+#
+# 1.4 Hz is not a free choice. A harmonic stack needs its fundamental above
+# 1 Hz and its difference frequencies - which for a stack are the fundamental
+# and its own multiples - clear of the mode, and on the 0.1 Hz grid only 1.2,
+# 1.3, 1.4 and 1.5 Hz qualify. Of those, 1.4 is the one whose harmonics reach
+# the top of the band exactly (1.4, 2.8, 4.2, 5.6, 7.0); 1.5 runs out of
+# harmonics at 6.0 with only four lines, and 1.2 and 1.3 stop at 6.0 and 6.5.
+# `hall` is a five-tone inharmonic set, disjoint from `drive`, with one line in
+# the bottom quarter of the band and one in the top, chosen among those whose
+# acceleration cap stays out of reach in *both* flag states. Exactly three
+# candidates clear 0.30 m/s in both, and `hall` is the third of them by
+# headroom: 1.1 2.7 3.8 4.9 6.0 (0.3436 m/s) was rejected because its three
+# equal 1.1 Hz gaps give it a repeating envelope, which is the one thing
+# `hall` is supposed not to have, and 1.5 2.5 2.7 4.0 6.5 (0.3216 m/s) because
+# its 2.5 and 2.7 Hz lines are 0.2 Hz apart, which wastes a line, leaves a
+# 2.5 Hz hole below the top one, and is six times louder at the mode. What
+# `hall` gives up for that is 0.5 Hz of reach at the top of the band, which is
+# `drive`'s job here anyway.
+#
+# The phases are not arbitrary and are not drawn. For a fixed tone set the
+# peak command acceleration at a given peak command velocity depends only on
+# the phases, so the phases were chosen once, offline, by minimising exactly
+# that ratio over 40 restarts of a coordinate descent from seed 20261211.
+# That is what buys the headroom. search_machine_phases() below is the same
+# search, so every row can be regenerated and audited.
+#
+# Each entry is (name, structure, tones in Hz, phases in rad).
+MACHINE_CLOSED_LOOP = (
+    ("drive", "harmonic", (1.4, 2.8, 4.2, 5.6, 7.0),
+     (4.281758, 1.190661, 4.468198, 4.799640, 3.829962)),
+    # peak |a| / peak |v| = 11.137 /s; the 4 m/s^2 cap binds at 0.3592 m/s
+    ("hall", "inharmonic", (1.1, 2.7, 3.6, 4.9, 6.0),
+     (1.277658, 0.692482, 3.966558, 5.550260, 6.234104)),
+    # peak |a| / peak |v| = 12.518 /s; the 4 m/s^2 cap binds at 0.3195 m/s
+)
+
+# The same two signatures with a line on the mode. Tone for tone identical to
+# the pair above apart from the added MACHINE_MODE_TONE; the phases are the
+# same search over the six-line set.
+MACHINE_CLOSED_LOOP_ON_MODE = (
+    ("drive", "harmonic", (1.4, 2.0, 2.8, 4.2, 5.6, 7.0),
+     (4.988339, 2.414112, 5.328693, 5.759054, 1.983039, 5.861485)),
+    # peak |a| / peak |v| = 11.438 /s; the 4 m/s^2 cap binds at 0.3497 m/s
+    ("hall", "inharmonic", (1.1, 2.0, 2.7, 3.6, 4.9, 6.0),
+     (4.895246, 0.088286, 1.433794, 0.728425, 1.897834, 2.286103)),
+    # peak |a| / peak |v| = 11.313 /s; the 4 m/s^2 cap binds at 0.3536 m/s
+)
+
+# The signatures the residual is fitted and validated on. Same construction,
+# same constraints, same phase search; none of them is within two tones of
+# either closed-loop signature, which is what makes the closed-loop pair a
+# fresh-signature holdout rather than a rerun of the fit.
+#
+# Two are harmonic stacks, because `drive` is one and a structure the fit has
+# never seen is not a fair holdout; of the four stacks the widened band and
+# the difference-frequency rule allow, `drive` is one and the 1.5 Hz one is
+# too loud at the mode, so both survivors are here. Four carry six lines
+# rather than five, which is the only other structural axis the band leaves
+# free.
+#
+# Every entry satisfies, as well as the constraints above: a binding peak past
+# the top fit level in *both* flag states; at most 4.5e-03 of its command
+# energy inside 1.8 to 2.1 Hz, so no training run is louder at the mode than
+# `drive` is; and no more than two lines shared with either closed-loop
+# signature. The pool was then chosen greedily to spread the line count, the
+# lowest line (1.1 to 1.3 Hz) and the top line (5.0 to 6.6 Hz), because the
+# two test signatures live at the band edges and a pool that all looked alike
+# there would make the holdout an extrapolation rather than a generalisation.
+#
+# It is a short list because the constraints leave one. Of the 648 five-line
+# subsets of the 1 to 7 Hz grid that clear the mode and keep every pairwise
+# sum and difference out of the excluded band, only about seventeen five- and
+# six-line sets also cover the band, stay quiet at the mode and keep the
+# acceleration cap out of reach, and `fit09` and `fit10` differ from `fit07`
+# and `fit08` only in their top line. That is the whole feasible space, not a
+# shortcut: anything more varied means giving up one of the constraints, and
+# the one to give up first is the mode exclusion, which is now a flag.
+MACHINE_FIT_SIGNATURES = (
+    ("fit01", "inharmonic", (1.1, 2.8, 3.6, 3.9, 5.0),
+     (4.301713, 3.687192, 1.500070, 1.896879, 2.854590)),   # binds at 0.3427 m/s, 9.9e-04 at the mode
+    ("fit02", "inharmonic", (1.1, 2.8, 3.6, 4.0, 5.0),
+     (0.773074, 5.988809, 3.476731, 0.613781, 4.152184)),   # binds at 0.3246 m/s, 9.3e-04 at the mode
+    ("fit03", "inharmonic", (1.2, 2.9, 3.9, 4.3, 5.3),
+     (4.006321, 4.282032, 2.092168, 1.892911, 2.734295)),   # binds at 0.3243 m/s, 2.1e-03 at the mode
+    ("fit04", "harmonic", (1.2, 2.4, 3.6, 4.8, 6.0),
+     (3.908716, 5.761728, 1.247057, 5.963351, 5.699994)),   # binds at 0.4185 m/s, 4.0e-03 at the mode
+    ("fit05", "inharmonic", (1.3, 3.5, 4.3, 4.7, 5.9),
+     (5.349008, 4.112532, 2.794269, 5.813403, 4.325302)),   # binds at 0.2745 m/s, 4.3e-03 at the mode
+    ("fit06", "harmonic", (1.3, 2.6, 3.9, 5.2, 6.5),
+     (3.910034, 5.761143, 1.246617, 5.965109, 5.702631)),   # binds at 0.3865 m/s, 4.3e-03 at the mode
+    ("fit07", "inharmonic", (1.2, 2.6, 2.9, 3.9, 4.3, 6.5),
+     (1.873112, 3.881682, 3.676788, 1.661404, 1.465137, 4.119787)),   # binds at 0.3227 m/s, 2.3e-03 at the mode
+    ("fit08", "inharmonic", (1.2, 2.9, 3.9, 4.3, 5.2, 6.5),
+     (1.120083, 5.899648, 3.284483, 1.492878, 2.372304, 4.987512)),   # binds at 0.2963 m/s, 1.9e-03 at the mode
+    ("fit09", "inharmonic", (1.2, 2.6, 2.9, 3.9, 4.3, 6.6),
+     (5.254286, 0.143748, 6.093350, 4.594630, 5.603330, 6.030807)),   # binds at 0.3098 m/s, 3.4e-03 at the mode
+    ("fit10", "inharmonic", (1.2, 2.9, 3.9, 4.3, 5.2, 6.6),
+     (6.198371, 0.444536, 6.254480, 0.098982, 0.236262, 2.848603)),   # binds at 0.2896 m/s, 2.0e-03 at the mode
+)
+
+# The fit pool with the mode line in, entry for entry.
+MACHINE_FIT_SIGNATURES_ON_MODE = (
+    ("fit01", "inharmonic", (1.1, 2.0, 2.8, 3.6, 3.9, 5.0),
+     (5.842279, 2.523261, 2.005036, 6.119690, 0.977862, 3.894811)),   # binds at 0.3664 m/s
+    ("fit02", "inharmonic", (1.1, 2.0, 2.8, 3.6, 4.0, 5.0),
+     (5.757746, 1.166411, 0.055669, 1.333259, 1.295637, 2.370478)),   # binds at 0.3601 m/s
+    ("fit03", "inharmonic", (1.2, 2.0, 2.9, 3.9, 4.3, 5.3),
+     (5.918289, 4.327441, 5.983917, 2.047192, 2.955066, 2.032952)),   # binds at 0.3599 m/s
+    ("fit04", "harmonic", (1.2, 2.0, 2.4, 3.6, 4.8, 6.0),
+     (2.497547, 2.650547, 6.134848, 3.165122, 3.364284, 4.759272)),   # binds at 0.4262 m/s
+    ("fit05", "inharmonic", (1.3, 2.0, 3.5, 4.3, 4.7, 5.9),
+     (0.932437, 4.367294, 4.160770, 0.288666, 0.192693, 5.676079)),   # binds at 0.3090 m/s
+    ("fit06", "harmonic", (1.3, 2.0, 2.6, 3.9, 5.2, 6.5),
+     (2.138983, 5.990240, 5.303086, 2.287472, 2.095250, 3.156556)),   # binds at 0.3730 m/s
+    ("fit07", "inharmonic", (1.2, 2.0, 2.6, 2.9, 3.9, 4.3, 6.5),
+     (6.106252, 0.694020, 4.337827, 5.816198, 4.732200, 0.087034, 3.673740)),   # binds at 0.3559 m/s
+    ("fit08", "inharmonic", (1.2, 2.0, 2.9, 3.9, 4.3, 5.2, 6.5),
+     (2.669963, 3.392425, 0.821107, 1.933494, 3.292398, 4.695415, 4.635063)),   # binds at 0.3388 m/s
+    ("fit09", "inharmonic", (1.2, 2.0, 2.6, 2.9, 3.9, 4.3, 6.6),
+     (3.292210, 0.050289, 5.274883, 4.532757, 1.187442, 2.332872, 1.985059)),   # binds at 0.3650 m/s
+    ("fit10", "inharmonic", (1.2, 2.0, 2.9, 3.9, 4.3, 5.2, 6.6),
+     (1.920024, 0.680337, 0.661089, 0.172013, 4.580068, 1.161911, 2.089139)),   # binds at 0.3384 m/s
+)
+MACHINE_VALIDATION = ("fit05", "fit10")
+
+# Amplitude levels, in m/s of requested peak command velocity. The top
+# training level stays under every fit signature's binding peak in both flag
+# states (the tightest is 0.2745 m/s, fit05 with the mode line out) so no
+# training run is clipped either; the second closed-loop level is above every
+# training level, which makes it the amplitude holdout.
+MACHINE_FIT_PEAKS = (0.09, 0.17, 0.25)
+MACHINE_VALIDATION_PEAKS = (0.13, 0.21)
+MACHINE_CLOSED_LOOP_PEAKS = (MACHINE_PEAK, 0.28)
+
+# Single tones, for the per-tone behaviour the multisines cannot separate, and
+# in the widened band that is no longer a luxury: two lines of each
+# closed-loop signature sit at or above the servo resonance, where a correct
+# feedforward torque is not expected to reach the tool, and the only way to
+# see what each line actually contributes is to drive it alone. None of these
+# is a tone of either closed-loop signature in either flag state, so the test
+# spectra's own frequencies never appear in the fit even one at a time. There
+# is deliberately no fresh-frequency holdout here: a fixed signature is the
+# whole premise, so the thing held out is the signature and the amplitude.
+# There is also no tone at the mode - a single tone on a lightly damped
+# resonance is the run most likely to latch, and the mode-line question is
+# answered by the flag above, inside a multisine where the rest of the band
+# keeps the arm honest.
+#
+# `tone_velocity` sits a single tone exactly on the acceleration cap, as it
+# does in every catalogue above, so these are the loudest runs here and the
+# two nearest the mode are worth a number: 2.4 Hz puts 6.5e-03 of its energy
+# in 1.8 to 2.1 Hz, 23.9 dB below its own line, which is a smaller share than
+# `drive` and a larger absolute amplitude at the mode because the tone itself
+# is four times as big. 2.6 Hz, at 1.2e-03, is the quietest line available in
+# that corner of the band and is why validation uses it rather than 2.5.
+MACHINE_FIT_TONES = (1.2, 2.4, 3.1, 3.9, 4.5, 5.2, 6.3, 6.8)
+MACHINE_VALIDATION_TONES = (2.6, 5.9)
+
+
+def machine_on_mode(on_mode=None):
+    """Whether the mode line is in. `None` means take the module's flag."""
+    return MACHINE_ON_MODE if on_mode is None else bool(on_mode)
+
+
+def machine_excluded_band(on_mode=None):
+    """The band no command energy may land in, or None when the line is in.
+
+    This is the flag the whole on-mode experiment turns on: with the line in
+    there is no excluded band, so the tone check and the sum-and-difference
+    check have nothing to enforce and machine_check skips them. Everything
+    else it checks - the band, the 0.1 Hz grid, the realised peak, the
+    acceleration cap - still applies.
+    """
+    return None if machine_on_mode(on_mode) else MACHINE_EXCLUDED_BAND
+
+
+def machine_signatures(on_mode=None):
+    """The closed-loop pair in whichever flag state is asked for."""
+    return (MACHINE_CLOSED_LOOP_ON_MODE if machine_on_mode(on_mode)
+            else MACHINE_CLOSED_LOOP)
+
+
+def machine_fit_signatures(on_mode=None):
+    """The fit pool in whichever flag state is asked for.
+
+    The fit pool follows the flag, deliberately. A residual fitted without the
+    mode line and tested with it would be answering two questions at once.
+    """
+    return (MACHINE_FIT_SIGNATURES_ON_MODE if machine_on_mode(on_mode)
+            else MACHINE_FIT_SIGNATURES)
+
+
+def machine_suffix(on_mode=None):
+    """What a run's name carries, so the two flag states cannot be confused."""
+    return "_on_mode" if machine_on_mode(on_mode) else ""
+
+
+def w_machine(t, duration, peak, tones, phases, ramp=1.0, **_):
+    """A fixed-phase multisine: the same command every time it is driven.
+
+    The weighting and the normalisation are w_multisine's, so a machine run
+    and a seeded multisine run of the same peak are directly comparable. 1/f
+    velocity weighting means every tone carries the same *acceleration*
+    amplitude, which is the quantity the inertial feedforward acts on, so the
+    useful content is spread evenly over the band rather than piled at the
+    bottom of it. It is also what makes the on-mode variant a one-line change:
+    adding a tone leaves every other line's acceleration amplitude where it
+    was, up to the common factor peak normalisation applies.
+    """
+    weights = np.array([1.0 / f for f in tones])
+    signal = sum(weight * np.sin(2.0 * np.pi * f * t + phase)
+                 for f, phase, weight in zip(tones, phases, weights))
+    signal = signal / np.max(np.abs(signal))
+    return peak * envelope(t, duration, ramp) * signal
+
+
+WAVEFORMS["machine"] = w_machine
+
+
+def machine_run(name, tones, phases, peak, split, holdout="", index=None):
+    """One fixed-signature run. No seed: the command is a function of nothing
+    but the table above and the requested peak."""
+    label = name if index is None else "machine_%02d_%s" % (index, name)
+    return dict(run="%s_%s" % (label, split), family="machine", split=split,
+                holdout=holdout, duration=MACHINE_WINDOW, ramp=MACHINE_RAMP,
+                tones=tuple(tones), phases=tuple(phases), peak=float(peak))
+
+
+def machine_acceleration(run):
+    """Peak command acceleration of a run, the way the closed loop derives it."""
+    t, v = command(run)
+    return float(np.max(np.abs(np.gradient(v, t))))
+
+
+def machine_binding_peak(tones, phases):
+    """The requested peak velocity at which PEAK_ACCELERATION starts to bind.
+
+    Both the peak command velocity and the peak command acceleration are
+    linear in the requested peak, so their ratio is a property of the tones
+    and phases alone and this is exact rather than a search.
+    """
+    probe = machine_run("probe", tones, phases, 1.0, "train")
+    t, v = command(probe)
+    realised = float(np.max(np.abs(v)))
+    return PEAK_ACCELERATION * realised / machine_acceleration(probe)
+
+
+def machine_check(tones, phases, peak, excluded=None, on_mode=None):
+    """Every constraint the design rests on, failed on rather than assumed.
+
+    `excluded` is the band to keep clear, and None means "take it from the
+    flag" - which is itself None when the mode line is in. Pass
+    MACHINE_EXCLUDED_BAND explicitly to check a clear signature whatever the
+    flag says.
+    """
+    if excluded is None:
+        excluded = machine_excluded_band(on_mode)
+    low, high = MACHINE_BAND
+    if excluded is None:
+        clear = lambda f: True
+    else:
+        stop, start = excluded
+        clear = lambda f: not (stop - 1e-9 <= f <= start + 1e-9)
+    for tone in tones:
+        assert low - 1e-9 <= tone <= high + 1e-9, "tone %s leaves the band" % tone
+        assert clear(tone), "tone %s sits on the 1.94 Hz mode" % tone
+        assert excluded is None or \
+            abs(tone - MACHINE_MODE_HZ) >= MACHINE_TONE_MARGIN - 1e-9, \
+            "tone %s is inside the mode's half-power skirt" % tone
+        cycles = tone * MACHINE_WINDOW
+        assert abs(cycles - round(cycles)) < 1e-6, \
+            "tone %s is not a whole number of cycles in the window" % tone
+    for i, a in enumerate(tones):
+        for b in tones[i:]:
+            assert clear(abs(a - b)) and clear(a + b), \
+                "a product of %s and %s folds onto the 1.94 Hz mode" % (a, b)
+    assert len(phases) == len(tones), "one phase per tone"
+    # The requested peak has to be the realised peak. It only is if the
+    # largest excursion falls where the ramp envelope is already at one, which
+    # is a property of the phases and worth checking rather than hoping for.
+    run = machine_run("probe", tones, phases, peak, "train")
+    t, v = command(run)
+    realised = float(np.max(np.abs(v)))
+    assert abs(realised - peak) < 1e-9 * max(1.0, peak), \
+        "requested %.6f m/s but realised %.6f m/s" % (peak, realised)
+    binding = machine_binding_peak(tones, phases)
+    assert peak <= binding, \
+        "%.4f m/s clips: the acceleration cap binds at %.4f m/s" % (peak, binding)
+    assert peak <= PEAK_VELOCITY + 1e-12, "%.4f m/s is past the command limit" % peak
+    return binding
+
+
+def machine_closed_loop(index, peak=MACHINE_PEAK, on_mode=None):
+    """One of the two linear variants the closed-loop grid is driven with.
+
+    The flag picks the tone table; the signature of this function does not
+    change with it, so compare_combinations.py's --machine path is untouched.
+    """
+    name, _, tones, phases = machine_signatures(on_mode)[index]
+    machine_check(tones, phases, peak, on_mode=on_mode)
+    return dict(run="machine_%s%s" % (name, machine_suffix(on_mode)),
+                family="machine", split="test",
+                holdout="fresh_signature", duration=MACHINE_WINDOW,
+                ramp=MACHINE_RAMP, tones=tuple(tones), phases=tuple(phases),
+                peak=float(peak))
+
+
+def machine_catalogue(on_mode=None):
+    """Fit, validation and holdout runs, all on fixed signatures.
+
+    The only random thing left is the order the runs are driven in, which is
+    shuffled from a fixed seed so the splits do not inherit different phases
+    of the session - the same reason the two catalogues above shuffle.
+    """
+    runs = []
+    closed = machine_signatures(on_mode)
+    suffix = machine_suffix(on_mode)
+    for name, _, tones, phases in machine_fit_signatures(on_mode):
+        validation = name in MACHINE_VALIDATION
+        split = "val" if validation else "train"
+        peaks = MACHINE_VALIDATION_PEAKS if validation else MACHINE_FIT_PEAKS
+        for peak in peaks:
+            machine_check(tones, phases, peak, on_mode=on_mode)
+            runs.append(machine_run(name + suffix, tones, phases, peak, split,
+                                    index=len(runs) + 1))
+    for split, tones in (("train", MACHINE_FIT_TONES),
+                         ("val", MACHINE_VALIDATION_TONES)):
+        for frequency in tones:
+            assert not any(frequency in signature[2] for signature in closed), \
+                "single tone %s is a closed-loop tone" % frequency
+            runs.append(dict(run="machine_%02d_single_%s" % (len(runs) + 1, split),
+                             family="single", split=split, holdout="",
+                             duration=8.0, frequency=frequency,
+                             peak=tone_velocity(frequency, PEAK_VELOCITY)))
+    # The holdout: both closed-loop signatures, at the nominal peak and at one
+    # above every level the fit was given.
+    for index, (name, _, tones, phases) in enumerate(closed):
+        for peak in MACHINE_CLOSED_LOOP_PEAKS:
+            machine_check(tones, phases, peak, on_mode=on_mode)
+            holdout = ("fresh_signature" if peak == MACHINE_PEAK
+                       else "fresh_amplitude")
+            runs.append(machine_run(name + suffix, tones, phases, peak, "test",
+                                    holdout, index=len(runs) + 1))
+    # No fit signature may come within two tones of a closed-loop one, or the
+    # holdout is not a holdout. The mode line, which every signature shares
+    # when the flag is on, does not count towards that overlap.
+    mode = {MACHINE_MODE_TONE} if machine_on_mode(on_mode) else set()
+    for _, _, tones, _ in machine_fit_signatures(on_mode):
+        for name, _, closed_tones, _ in closed:
+            shared = (set(tones) & set(closed_tones)) - mode
+            assert len(shared) <= 2 and len(set(tones) - mode - shared) >= 2, \
+                "fit signature %s is too close to %s" % (tones, name)
+    order = np.random.default_rng(1201).permutation(len(runs))
+    return [runs[index] for index in order]
+
+
+def search_machine_phases(tones, restarts=40, seed=20261211):
+    """Regenerate one signature's phases: the search the tables came from.
+
+    Coordinate descent on the phases, minimising peak command acceleration at
+    a fixed peak command velocity, from `restarts` random starts. Only
+    alignments whose largest excursion lands inside the flat part of the ramp
+    envelope are accepted, so the realised peak always equals the requested
+    one. The result is a constant that goes into the tables above; nothing at
+    run time calls this. Both flag states' tables came from this function with
+    these defaults, the on-mode ones from the same tone set with
+    MACHINE_MODE_TONE inserted in order.
+    """
+    def ratio(phases):
+        run = machine_run("probe", tones, phases, 1.0, "train")
+        t, v = command(run)
+        realised = float(np.max(np.abs(v)))
+        # Reject any alignment that does not realise the peak it was asked
+        # for. w_machine normalises the *unenveloped* sum to one and then
+        # applies the taper, so an alignment whose largest excursion falls in
+        # the taper comes out short - and asking only that the enveloped peak
+        # land in the flat part does not catch it, because the taper has
+        # already shrunk the real maximum below the flat one. This is the
+        # check machine_check makes, applied inside the search instead of
+        # after it.
+        if realised < 1.0 - 1e-12:
+            return np.inf
+        return machine_acceleration(run) / realised
+
+    generator = np.random.RandomState(seed)
+    best, best_value = None, np.inf
+    for _ in range(restarts):
+        phases = generator.uniform(0.0, 2.0 * np.pi, len(tones))
+        value, step = ratio(phases), 0.6
+        while step > 1e-4:
+            moved = False
+            for index in range(len(phases)):
+                for delta in (step, -step):
+                    trial = phases.copy()
+                    trial[index] = (trial[index] + delta) % (2.0 * np.pi)
+                    candidate = ratio(trial)
+                    if candidate < value - 1e-9:
+                        phases, value, moved = trial, candidate, True
+            if not moved:
+                step *= 0.5
+        if value < best_value:
+            best, best_value = phases, value
+    return tuple(round(float(phase), 6) for phase in best), best_value
+
+
+def machine_line_amplitudes(tones, phases, peak=MACHINE_PEAK):
+    """Each line's commanded velocity amplitude, in m/s, exactly.
+
+    Read off the normalisation rather than measured from a transform: the
+    waveform is `peak` times the unenveloped sum divided by that sum's own
+    largest excursion, so every line's amplitude is peak * (1/f) / D with the
+    same D. A transform of the finished command gives the same numbers to
+    within a few per cent, the difference being the ramp skirt leaking between
+    neighbouring bins, which is why the comparison between the two flag states
+    uses this instead.
+    """
+    t = np.arange(0.0, MACHINE_WINDOW + 0.5 / RATE, 1.0 / RATE)
+    total = sum(np.sin(2.0 * np.pi * f * t + phase) / f
+                for f, phase in zip(tones, phases))
+    return peak / float(np.max(np.abs(total))) * np.array([1.0 / f for f in tones])
+
+
+def machine_spectrum(run, band=MACHINE_EXCLUDED_BAND):
+    """What fraction of a run's command energy lands inside `band`."""
+    t, v = command(run)
+    spectrum = np.abs(np.fft.rfft(v[:-1]))**2
+    frequency = np.fft.rfftfreq(len(v) - 1, t[1] - t[0])
+    inside = (frequency >= band[0]) & (frequency <= band[1])
+    return float(spectrum[inside].sum() / spectrum.sum())
+
+
+def machine_mode_rejection(run, band=MACHINE_EXCLUDED_BAND):
+    """How far the largest line inside `band` falls below the strongest tone.
+
+    In dB. This is the figure that matters for the 1.94 Hz mode: not how much
+    energy is in the band in total, but how big the biggest thing in it is
+    next to the tones the run is actually driving. With the mode line in it is
+    the figure that says the line is really there, and it comes out near 0 dB.
+    """
+    t, v = command(run)
+    samples = len(v) - 1
+    amplitude = np.abs(np.fft.rfft(v[:samples])) * 2.0 / samples
+    frequency = np.fft.rfftfreq(samples, t[1] - t[0])
+    inside = (frequency >= band[0]) & (frequency <= band[1])
+    return float(20.0 * np.log10(amplitude[inside].max() / amplitude.max()))
+
+
+def machine_report(on_mode=None):
+    """The offline check on the fixed-signature profile.
+
+    No simulation: this reads the tables, builds every command and prints what
+    each one actually does, in both flag states unless one is asked for. Run
+    it with
+
+        python3 -c "import profiles; profiles.machine_report()"
+    """
+    states = (False, True) if on_mode is None else (bool(on_mode),)
+    print("difficulty knob: requested peak command velocity, %.2f m/s nominal, "
+          "usable to %.2f m/s" % (MACHINE_PEAK, MACHINE_PEAK_CEILING))
+    print("band %.1f to %.1f Hz; mode %.3f Hz; excluded %.1f to %.1f Hz unless "
+          "the mode line is in"
+          % (MACHINE_BAND + (MACHINE_MODE_HZ,) + MACHINE_EXCLUDED_BAND))
+    print("command caps %.2f m/s and %.1f m/s^2; travel guard %.1f m"
+          % (PEAK_VELOCITY, PEAK_ACCELERATION, TRAVEL_GUARD))
+    for state in states:
+        print("\n=== mode line %s   (UR5E_MACHINE_ON_MODE=%d)"
+              % ("IN at %.1f Hz" % MACHINE_MODE_TONE if state else "OUT",
+                 int(state)))
+        print("%-20s %-26s %6s %7s %7s %7s %8s %8s %7s %9s %8s"
+              % ("case", "tones (Hz)", "req", "peak v", "peak a", "binds",
+                 "net", "max |y|", "path", "1.8-2.1", "mode dB"))
+        for index, (name, kind, tones, phases) in enumerate(machine_signatures(state)):
+            binding = machine_binding_peak(tones, phases)
+            for peak in sorted(set(MACHINE_CLOSED_LOOP_PEAKS)
+                               | {MACHINE_PEAK_CEILING}):
+                run = machine_closed_loop(index, peak, state)
+                t, v = command(run)
+                travel = np.cumsum(v) / RATE
+                print("%-20s %-26s %6.3f %7.4f %7.3f %7.4f %+8.4f %8.4f %7.3f %9.1e %+8.1f"
+                      % ("%s (%s)" % (name, kind),
+                         " ".join("%.1f" % f for f in tones), peak,
+                         float(np.max(np.abs(v))), machine_acceleration(run),
+                         binding, float(travel[-1]), float(np.max(np.abs(travel))),
+                         float(np.sum(np.abs(v)) / RATE),
+                         machine_spectrum(run), machine_mode_rejection(run)))
+        runs = machine_catalogue(state)
+        counts = {}
+        for run in runs:
+            counts[run["split"]] = counts.get(run["split"], 0) + 1
+        print("catalogue: %d runs, %.0f s of commanded motion, splits %s"
+              % (len(runs), sum(run["duration"] for run in runs), counts))
+        worst = max((machine_acceleration(run), run["run"]) for run in runs
+                    if run["family"] == "machine")
+        print("worst peak command acceleration over the catalogue: %.3f m/s^2 (%s)"
+              % worst)
+        guard = max(float(np.max(np.abs(np.cumsum(command(run)[1]) / RATE)))
+                    for run in runs)
+        print("largest carriage excursion anywhere in the catalogue: %.4f m, "
+              "%.1f%% of the guard" % (guard, 100.0 * guard / TRAVEL_GUARD))
+        # A run is only reproducible if driving it twice gives the same samples.
+        for run in runs[:4]:
+            assert np.array_equal(command(run)[1], command(run)[1])
+        first = machine_closed_loop(0, MACHINE_PEAK, state)
+        assert np.array_equal(command(first)[1],
+                              command(machine_closed_loop(0, MACHINE_PEAK, state))[1])
+        print("commands are reproducible sample for sample")
+    # What adding the mode line costs the lines that were already there. Peak
+    # normalisation applies one common factor to all of them, so this is a
+    # single number per signature and not a reshaping of the spectrum.
+    print("\nwhat the mode line costs the lines that were already there, at %.2f m/s:"
+          % MACHINE_PEAK)
+    for index, (name, _, tones, phases) in enumerate(MACHINE_CLOSED_LOOP):
+        wide = MACHINE_CLOSED_LOOP_ON_MODE[index]
+        clear = machine_line_amplitudes(tones, phases)
+        on = machine_line_amplitudes(wide[2], wide[3])
+        shared = [on[list(wide[2]).index(f)] / a for f, a in zip(tones, clear)]
+        print("  %-6s every shared line x%.4f (spread %.1e); the mode line is "
+              "%.5f m/s, %+.1f dB on the strongest tone"
+              % (name, float(np.mean(shared)), float(np.ptp(shared)),
+                 on[list(wide[2]).index(MACHINE_MODE_TONE)],
+                 20.0 * np.log10(on[list(wide[2]).index(MACHINE_MODE_TONE)]
+                                 / on.max())))
+        print("         acceleration amplitude per line %.4f m/s^2 clear, "
+              "%.4f m/s^2 with the line in (equal across lines by construction)"
+              % (2.0 * np.pi * tones[0] * clear[0],
+                 2.0 * np.pi * wide[2][0] * on[0]))
+
+
 def describe(run):
     keys = [k for k in ("peak", "frequency", "half_period", "width", "seed",
                         "first", "last", "segments") if k in run]
