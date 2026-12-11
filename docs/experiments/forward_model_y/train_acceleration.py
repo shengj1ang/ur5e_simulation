@@ -29,7 +29,7 @@ def reference_acceleration(velocity):
     return low_pass(signal.savgol_filter(velocity, 9, 3, deriv=1, delta=DT))
 
 
-def objective_data(root, run, match_collection_command=False, base_response=None):
+def objective_data(root, run, match_collection_command=False, base_response=None, taps=TAPS):
     raw = Path(root) / "runs" / run["run"]
     _, base = dataset.read_csv(raw / "base.csv")
     _, commands = dataset.read_csv(raw / "command.csv")
@@ -59,10 +59,11 @@ def objective_data(root, run, match_collection_command=False, base_response=None
         nominal = base_response(commanded_acceleration, DT)
     label_velocity = np.interp(stamps, base[:, 0], base[:, 9])
     target = reference_acceleration(label_velocity)
-    slots = np.arange(SPAN - 1, len(stamps) - 4)
+    span = int(taps[-1]) + 1
+    slots = np.arange(span - 1, len(stamps) - 4)
     slots = slots[(timeline[slots] >= 0) & (stamps[slots] <= run["command_end"] + 0.25)]
-    history = slots[:, None] - np.arange(SPAN)
-    inputs = features(nominal[history], command[history], velocity[history])
+    history = slots[:, None] - np.arange(span)
+    inputs = features(nominal[history], command[history], velocity[history], taps=taps)
     return dict(run=run, t=timeline[slots], x=inputs, base=nominal[slots],
                 filtered=low_pass(nominal)[slots], target=target[slots], index=slots,
                 aligned=dict(t=timeline, u=planned, vy=velocity,

@@ -25,11 +25,11 @@ def one_pole(cutoff_hz, rate=RATE):
     return float(-np.expm1(-2 * np.pi * float(cutoff_hz) / rate))
 
 
-def features(nominal, command, velocity):
+def features(nominal, command, velocity, taps=TAPS):
     """Newest first. Position and speed offsets do not identify the run."""
-    reference = nominal[..., TAPS]
-    commanded = command[..., TAPS]
-    observed = velocity[..., TAPS]
+    reference = nominal[..., taps]
+    commanded = command[..., taps]
+    observed = velocity[..., taps]
     return np.concatenate((reference, commanded - commanded[..., :1],
                            observed - observed[..., :1], observed - commanded), axis=-1)
 
@@ -38,8 +38,17 @@ class AccelerationModel:
     def __init__(self, path):
         with Path(path).open(encoding="utf-8") as stream:
             checkpoint = json.load(stream)
-        if checkpoint.get("feature_taps") != TAPS.tolist() or checkpoint.get("rate_hz") != RATE:
+        if checkpoint.get("rate_hz") != RATE:
             raise ValueError("acceleration model and online feature settings differ")
+        # The taps come from the checkpoint rather than from TAPS, so a model
+        # fitted over a longer history runs here without a code change and a
+        # model fitted over the default one is unaffected: every checkpoint
+        # written before this records exactly TAPS.
+        self.taps = np.asarray(checkpoint["feature_taps"], dtype=int)
+        if (self.taps.ndim != 1 or self.taps.size < 2 or self.taps[0] != 0
+                or np.any(np.diff(self.taps) <= 0)):
+            raise ValueError("feature taps must start at zero and increase")
+        self.span = int(self.taps[-1]) + 1
         state = checkpoint["residual"]
         self.predict = LinearModel(state) if "weights" in state else Network(state)
         self.delay = float(checkpoint.get("output_delay_s", 0.0))
@@ -72,7 +81,7 @@ class AccelerationModel:
         # turns the mismatch into exactly the wideband output above.
         self.residual_alpha = one_pole(checkpoint.get("residual_low_pass_hz", 0.0))
         self.observation_alpha = one_pole(checkpoint.get("observation_low_pass_hz", 0.0))
-        self.history = np.zeros((3, SPAN))
+        self.history = np.zeros((3, self.span))
         self.outputs = deque(maxlen=12)
         self.samples = 0
         self.residual = 0.0
@@ -87,9 +96,9 @@ class AccelerationModel:
         self.history[:, 1:] = self.history[:, :-1]
         self.history[:, 0] = nominal, command, velocity
         self.samples += 1
-        if self.samples < SPAN:
+        if self.samples < self.span:
             return nominal
-        row = features(*self.history)
+        row = features(*self.history, taps=self.taps)
         residual = float(self.predict(row)[0])
         if self.residual_alpha:
             self.residual += self.residual_alpha * (residual - self.residual)
