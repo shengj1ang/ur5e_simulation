@@ -223,6 +223,60 @@ rostopic echo -p /ee_pose_ground_truth   >"$out/ee.csv"   2>/dev/null & pids+=($
 rostopic echo -p /base_pose_ground_truth >"$out/base.csv" 2>/dev/null & pids+=($!)
 sleep 2
 
+# The arm has to be at rest before the drive starts. On the six-axis compliant
+# mount it is still moving for several simulated seconds after staging - the
+# panes recorded before this had 0.8 s of lead-in and were still swinging
+# 20 mm through it - and a pane recorded then measures the settling, not the
+# disturbance. On the rigid mounts this passes on its first check.
+settle=$(python3 - <<'EOF'
+import collections
+
+import numpy as np
+import rospy
+from nav_msgs.msg import Odometry
+
+LIMIT = 0.30      # mm of peak excursion about the mean, over WINDOW
+WINDOW = 1.0      # simulated seconds
+BUDGET = 40.0     # give up after this much simulated time and say so
+
+rospy.init_node("tone_settle", anonymous=True)
+samples = collections.deque()
+
+
+def record(message):
+    place = message.pose.pose.position
+    samples.append((rospy.Time.now().to_sec(), place.x, place.y, place.z))
+
+
+rospy.Subscriber("/ee_pose_ground_truth", Odometry, record, queue_size=50)
+while not rospy.is_shutdown() and rospy.Time.now().to_sec() == 0.0:
+    rospy.sleep(0.1)
+start = rospy.Time.now().to_sec()
+passes, excursion = 0, float("nan")
+while not rospy.is_shutdown():
+    rospy.sleep(0.25)
+    now = rospy.Time.now().to_sec()
+    while samples and samples[0][0] < now - WINDOW:
+        samples.popleft()
+    if len(samples) >= 20:
+        place = np.array([row[1:] for row in samples])
+        excursion = 1000.0 * np.linalg.norm(place - place.mean(axis=0), axis=1).max()
+        # Two in a row, so a single quiet instant between two swings does not
+        # pass for rest.
+        passes = passes + 1 if excursion < LIMIT else 0
+        if passes >= 2:
+            print("settled after %.1f s, peak excursion %.3f mm over the last %.1f s"
+                  % (now - start, excursion, WINDOW))
+            break
+    if now - start > BUDGET:
+        print("NOT SETTLED after %.1f s, peak excursion %.3f mm over the last %.1f s"
+              % (now - start, excursion, WINDOW))
+        break
+EOF
+)
+echo "$settle"
+
+
 config=${UR5E_TONE_CONFIG:-}
 if [[ -n $config ]]; then
     [[ -r $config ]] || { echo "cannot read the waveform file $config" >&2; exit 2; }
@@ -246,6 +300,7 @@ fi
   else
       echo "axis=$axis amplitude=$amplitude frequency=$frequency duration=$seconds pose=$pose"
   fi
+  echo "settle: $settle"
   echo "side=$side six_dof=$six_dof update_rate=$rate cameras=$cameras"; } >"$out/pane.txt"
 
 if [[ -n $config ]]; then
