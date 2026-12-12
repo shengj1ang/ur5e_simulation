@@ -124,6 +124,7 @@ def facts(run):
     if np.count_nonzero(quiet) < 5:
         raise ValueError("%s: no lead-in to measure the pre-roll over" % run)
     return dict(run=run, start=start, end=end, t=te, tool=tool,
+                tb=tb, base=base,
                 reference=np.array([float(v) for v in staged[0].split()[1:4]]),
                 quiet=quiet, spawn=assemble.spawn_time(run))
 
@@ -148,15 +149,38 @@ def pane(fact, window, label, legend):
                 begin=begin, caption=label, legend=legend, label=label)
 
 
+def carriage(fact, window):
+    """The base motion that drove this pane, over the window it is cut to.
+
+    Measured, not commanded: it is the carriage's own recorded Y, against where
+    it sat while the arm was at rest. The two panes of a segment are driven by
+    one waveform from one node, so this is drawn once - and how far the two
+    recordings of it actually agree is printed rather than assumed.
+    """
+    begin = fact["start"] + SETTLE
+    inside = (fact["tb"] >= begin) & (fact["tb"] <= begin + window)
+    rest = fact["base"][fact["tb"] <= fact["start"] - QUIET_RAMP, AXIS_Y]
+    origin = float(rest.mean()) if rest.size else float(fact["base"][0, AXIS_Y])
+    return dict(time=fact["tb"][inside] - begin,
+                value=1000.0 * (fact["base"][inside, AXIS_Y] - origin))
+
+
 def segment(spec):
     both = [facts(spec["left"]), facts(spec["right"])]
     window = min((f["end"] - TRAIL) - (f["start"] + SETTLE) for f in both)
     window = float(np.floor(window * 100.0) / 100.0)
     panes = [pane(both[0], window, spec["left_label"], spec["left_legend"]),
              pane(both[1], window, spec["right_label"], spec["right_legend"])]
+    drives = [carriage(f, window) for f in both]
+    spans = [float(np.ptp(d["value"])) for d in drives]
+    print("  drive: base Y peak to peak %.3f and %.3f mm, %.2f %% apart"
+          % (spans[0], spans[1],
+             100.0 * abs(spans[0] - spans[1]) / max(spans)), flush=True)
+    drive = dict(drives[0], axis_label="基座 Y 位移（mm）",
+                 legend="基座扰动（右轴）　峰峰 %.1f mm" % spans[0])
     out = assemble.OUT / ("%s.mp4" % spec["name"])
     build = dict(title=spec["title"], subtitle=spec["subtitle"],
-                 window=window, out=str(out))
+                 window=window, out=str(out), disturbance=drive)
     with tempfile.TemporaryDirectory(prefix="ur5e-tone-1080-") as scratch:
         count = assemble_1080.build(build, panes, scratch)
     frames, width, height = assemble_1080.frame_count(out)

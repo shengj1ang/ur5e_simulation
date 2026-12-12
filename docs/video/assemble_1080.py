@@ -154,8 +154,18 @@ def snapped_window(pane, tip, target, command, reported, window):
     return begin, begin + window, value
 
 
-def draw_curve(panes, path, plot_height, window):
-    """The shared error curve, on one time axis and one vertical axis."""
+def draw_curve(panes, path, plot_height, window, disturbance=None):
+    """The shared error curve, on one time axis and one vertical axis.
+
+    `disturbance`, when given, adds the base motion that drove the panes on a
+    right-hand axis - a different quantity in different units, which is why it
+    is a second axis and not a third curve on the first. It is drawn dim and
+    underneath, because it is the input and the panes are the answer: the point
+    of putting it there is to let a viewer see which way the carriage was going
+    when the tool went the way it did, not to compare its height with theirs.
+    Pass dict(time=, value=, axis_label=, legend=); leave it out and nothing
+    about the figure changes.
+    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -163,13 +173,34 @@ def draw_curve(panes, path, plot_height, window):
 
     face = font_manager.FontProperties(fname=FONT, size=15)
     small = font_manager.FontProperties(fname=FONT, size=14)
-    left, right, top, bottom = 112, 28, 18, 54
+    # The right margin has to hold a second axis' ticks and label when there
+    # is one; at 28 px they are drawn off the edge of the figure.
+    left, right, top, bottom = 112, 28 if disturbance is None else 108, 18, 54
     figure = plt.figure(figsize=(WIDTH / 100.0, plot_height / 100.0), dpi=100)
     figure.patch.set_facecolor(BACKGROUND)
     axes = figure.add_axes([left / WIDTH, bottom / plot_height,
                             (WIDTH - left - right) / WIDTH,
                             (plot_height - top - bottom) / plot_height])
     axes.set_facecolor("#171717")
+    extra = []
+    if disturbance is not None:
+        twin = axes.twinx()
+        extra = twin.plot(disturbance["time"], disturbance["value"],
+                          color="#8a93a0", linewidth=1.0, alpha=0.8,
+                          label=disturbance["legend"])
+        limit = 1.30 * float(np.max(np.abs(disturbance["value"])))
+        twin.set_ylim(-limit, limit)
+        twin.set_ylabel(disturbance["axis_label"], fontproperties=small,
+                        color="#9aa3af")
+        twin.tick_params(colors="#9aa3af", labelsize=12)
+        for spine in twin.spines.values():
+            spine.set_color("#444444")
+        # The error curves belong on top. Raising their axes also raises its
+        # background, which would hide the line just drawn, so that background
+        # goes away and the figure's own stays.
+        axes.set_zorder(twin.get_zorder() + 1)
+        axes.patch.set_visible(False)
+        twin.set_facecolor("#171717")
     for pane, colour in zip(panes, COLOURS):
         axes.plot(pane["time"], pane["error"], color=colour, linewidth=1.5,
                   label="%s　%.2f mm" % (pane["legend"], pane["rms"]))
@@ -177,14 +208,16 @@ def draw_curve(panes, path, plot_height, window):
     # Headroom for the legend, which sits top right and would otherwise be read
     # as part of whichever curve runs under it.
     peak = max(float(np.max(pane["error"])) for pane in panes)
-    axes.set_ylim(0.0, peak * 1.30)
+    axes.set_ylim(0.0, peak * (1.30 if disturbance is None else 1.45))
     axes.set_xlabel("扰动窗口内的仿真时间（s）", fontproperties=small, color="#cfcfcf")
     axes.set_ylabel("末端偏离目标（mm）", fontproperties=small, color="#cfcfcf")
     axes.grid(True, color="#333333", linewidth=0.6)
     for spine in axes.spines.values():
         spine.set_color("#444444")
     axes.tick_params(colors="#cfcfcf", labelsize=13)
-    legend = axes.legend(prop=face, loc="upper right", ncol=len(panes),
+    handles = axes.get_lines() + list(extra)
+    legend = axes.legend(handles=handles, labels=[h.get_label() for h in handles],
+                         prop=face, loc="upper right", ncol=len(handles),
                          facecolor="#171717", edgecolor="#444444", framealpha=0.92)
     for text in legend.get_texts():
         text.set_color("#e8e8e8")
@@ -216,7 +249,8 @@ def build(spec, panes, scratch):
     if plot_height < 160:
         raise ValueError("no room left for the error curve")
     plot = Path(scratch) / "curve.png"
-    box = draw_curve(panes, plot, plot_height, spec["window"])
+    box = draw_curve(panes, plot, plot_height, spec["window"],
+                     spec.get("disturbance"))
 
     command = ["ffmpeg", "-y", "-loglevel", "error", "-filter_complex_threads", "1"]
     graph = []
