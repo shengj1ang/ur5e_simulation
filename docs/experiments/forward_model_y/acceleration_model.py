@@ -79,6 +79,12 @@ class AccelerationModel:
         # working against the same structure. `observed - observed[..., :1]` and
         # `observed - commanded` difference that signal across the taps, which
         # turns the mismatch into exactly the wideband output above.
+        # `standalone` makes this a feedforward rather than a correction to one:
+        # the physics estimate is withheld from the features and is not added
+        # to the output, so what is published is the model's own answer. The
+        # key is absent from every checkpoint written before 2026-12-14, so
+        # those keep taking the nominal in both places exactly as they did.
+        self.standalone = bool(checkpoint.get("standalone", False))
         self.residual_alpha = one_pole(checkpoint.get("residual_low_pass_hz", 0.0))
         self.observation_alpha = one_pole(checkpoint.get("observation_low_pass_hz", 0.0))
         self.history = np.zeros((3, self.span))
@@ -94,7 +100,9 @@ class AccelerationModel:
                              self.observed + self.observation_alpha * (velocity - self.observed))
             velocity = self.observed
         self.history[:, 1:] = self.history[:, :-1]
-        self.history[:, 0] = nominal, command, velocity
+        # Zeroed here for the same reason the training features were zeroed:
+        # a standalone model never saw this column carry anything.
+        self.history[:, 0] = (0.0 if self.standalone else nominal), command, velocity
         self.samples += 1
         if self.samples < self.span:
             return nominal
@@ -103,7 +111,7 @@ class AccelerationModel:
         if self.residual_alpha:
             self.residual += self.residual_alpha * (residual - self.residual)
             residual = self.residual
-        corrected = nominal + residual
+        corrected = residual if self.standalone else nominal + residual
         if not np.isfinite(corrected):
             return nominal
         if self.delay:

@@ -132,7 +132,15 @@ SETTLE = 2.0
 GROUPS = ("none", "deployed", "aligned", "learned",
           "truth", "learned_centred", "deployed_lead")
 ACCELERATION_GROUPS = ("accel_ridge", "accel_mlp", "accel_timed", "accel_mlp_original",
-                       "accel_mlp_wide")
+                       "accel_mlp_wide",
+                       # Trained with no physics estimate underneath and marked
+                       # `standalone`, so the checkpoint withholds the nominal
+                       # from itself. They take this path because everything
+                       # else about it - the filter that feeds the features,
+                       # the publish route, the delay and gain stage - has to
+                       # stay identical for the comparison to be about the
+                       # model.
+                       "standalone_ridge", "standalone_mlp")
 # The explicit route. Each one is a DynamicsResponse in place of BaseResponse,
 # so they go through the same command-shift and publish path as the fitted
 # filter; `dynamics_ridge` additionally carries the residual on top, which is
