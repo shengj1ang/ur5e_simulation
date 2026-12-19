@@ -782,8 +782,13 @@ def main():
             parser.error("unknown conditions: " + ", ".join(sorted(unknown)))
         catalogue = {k: v for k, v in catalogue.items()
                      if k in requested}
-    groups = [g for g in args.groups.split(",")
-              if g in GROUPS + ACCELERATION_GROUPS + DYNAMICS_GROUPS]
+    known = GROUPS + ACCELERATION_GROUPS + DYNAMICS_GROUPS
+    groups = args.groups.split(",")
+    # Dropping a misspelt name silently is how a session ends up being a
+    # different experiment from the one that was asked for.
+    unknown = [g for g in groups if g not in known]
+    if unknown:
+        parser.error("unknown groups: " + ", ".join(sorted(unknown)))
     assert catalogue and groups, "nothing to run"
 
     with (Path(args.models) / "second-order-fits.json").open() as stream:
