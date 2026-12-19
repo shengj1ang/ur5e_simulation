@@ -13,7 +13,13 @@ Groups:
 
   none      nothing is published, so the feedforward never sees a fresh sample
             and switches itself off. Context for how large the whole effect is,
-            not one of the prediction groups.
+            not one of the prediction groups. The Cartesian PID is still
+            holding the world target, so this is the no-feedforward reference.
+  open_loop neither loop: the arm is parked on the trajectory controller for
+            the trial and holds its joint angles, so nothing regulates the tool
+            in world and it rides with the carriage. This is what the
+            disturbance is worth with no compensation at all, which is the
+            denominator the rest of the table is a fraction of.
   deployed  the commanded acceleration through the second-order velocity loop
             at 20.61 Hz and damping 0.25. This is what ships today, and it is
             the main baseline.
@@ -131,6 +137,16 @@ POST_ROLL = 3.0         # long enough to measure how long recovery takes
 SETTLE = 2.0
 GROUPS = ("none", "deployed", "aligned", "learned",
           "truth", "learned_centred", "deployed_lead")
+# `none` switches the feedforward off but leaves the Cartesian PID holding the
+# world target, so it is the no-feedforward reference, not the no-compensation
+# one. This is the latter: the arm is parked on the trajectory controller for
+# the trial, holding its joint angles, so nothing regulates the tool in world
+# and it rides with the carriage. It is what the disturbance is worth before
+# any of this machinery, which the other groups' numbers are a fraction of.
+#
+# Deliberately not in GROUPS: that tuple is the `--groups` default, and a run
+# that did not ask for this should not start parking the controller.
+FEEDBACK_OFF_GROUPS = ("open_loop",)
 ACCELERATION_GROUPS = ("accel_ridge", "accel_mlp", "accel_timed", "accel_mlp_original",
                        "accel_mlp_wide",
                        # Trained with no physics estimate underneath and marked
@@ -625,7 +641,7 @@ class Trial:
                 predictor.push(self.recorder.base[-1][2] if self.recorder.base else 0.0,
                                self.recorder.base_velocity, value)
 
-            if group == "none":
+            if group == "none" or group in FEEDBACK_OFF_GROUPS:
                 out = None
             elif group == "truth":
                 out = self.measured.value
@@ -717,6 +733,24 @@ def start_controllers(hold, pose, manage_gantry=True):
     hold_current_pose(hold)
     rospy.sleep(SETTLE)
     rospy.loginfo("holding the world target set from the %s pose", pose)
+    return client, switch
+
+
+def park_feedback(switch):
+    """Hand the arm to the trajectory controller, which holds its joints.
+
+    ros_control's JointTrajectoryController takes up the position it is started
+    at and holds it, so no goal is needed and none is sent: a goal would be a
+    second thing differing between this group and the rest. The world target on
+    /now_equilibrium is latched and deliberately left alone, so when the
+    Cartesian controller comes back it regulates to the same point every other
+    group was regulating to.
+    """
+    assert switch([TRAJECTORY], [ARM], 2, False, 5.0).ok, "could not park the arm"
+
+
+def resume_feedback(switch):
+    assert switch([ARM], [TRAJECTORY], 2, False, 5.0).ok, "could not resume the arm"
 
 
 def recentre(trial, recorder):
@@ -782,7 +816,7 @@ def main():
             parser.error("unknown conditions: " + ", ".join(sorted(unknown)))
         catalogue = {k: v for k, v in catalogue.items()
                      if k in requested}
-    known = GROUPS + ACCELERATION_GROUPS + DYNAMICS_GROUPS
+    known = GROUPS + ACCELERATION_GROUPS + DYNAMICS_GROUPS + FEEDBACK_OFF_GROUPS
     groups = args.groups.split(",")
     # Dropping a misspelt name silently is how a session ends up being a
     # different experiment from the one that was asked for.
@@ -822,7 +856,7 @@ def main():
     while (not recorder.base or not recorder.tip) and rospy.Time.now() < deadline:
         rospy.sleep(0.2)
     assert recorder.base and recorder.tip, "no ground truth"
-    start_controllers(hold, args.pose)
+    arm_client, switch_controller = start_controllers(hold, args.pose)
     if args.max_update_rate > 0:
         from gazebo_msgs.srv import GetPhysicsProperties, SetPhysicsProperties
         rospy.wait_for_service("/gazebo/get_physics_properties", timeout=30.0)
@@ -880,8 +914,15 @@ def main():
                 before = np.array(recorder.tip[-1][1:], dtype=float)
                 offset = 1000.0 * float(np.linalg.norm(before[:3] - reference[:3]))
 
-                result = trial.run(group, condition, directory,
-                                   phase_slot=slot)
+                parked = group in FEEDBACK_OFF_GROUPS
+                if parked:
+                    park_feedback(switch_controller)
+                try:
+                    result = trial.run(group, condition, directory,
+                                       phase_slot=slot)
+                finally:
+                    if parked:
+                        resume_feedback(switch_controller)
                 during = tip_metrics(result["tip"], reference,
                                      result["disturbance_begin"],
                                      result["disturbance_end"])
