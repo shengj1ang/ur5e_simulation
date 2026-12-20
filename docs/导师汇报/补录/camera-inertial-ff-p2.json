@@ -1,0 +1,30 @@
+{
+  "name": "camera-inertial-ff-p2",
+  "runs": [
+    "pane-velocity-p2",
+    "pane-inertial-p2"
+  ],
+  "labels": [
+    "惯性前馈关",
+    "惯性前馈开"
+  ],
+  "rms_mm": [
+    0.10524532398082155,
+    0.1121681662426157
+  ],
+  "base_peak_to_peak_mm": [
+    16.030339180352875,
+    16.03355770401744
+  ],
+  "window_s": 7.533333333333333,
+  "target_quiet_rms_mm": [
+    0.0005529305432945797,
+    0.0007084058091417337
+  ],
+  "frame_count": 226,
+  "camera": "Gazebo camera sensor saved macro frames, 30 frames per simulated second",
+  "settings": [
+    "regulate_in_world=true\nbase_feedforward_mode='off'\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n",
+    "regulate_in_world=true\nbase_feedforward_mode=legacy\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n"
+  ]
+}

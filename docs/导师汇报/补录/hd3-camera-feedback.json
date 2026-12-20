@@ -1,0 +1,30 @@
+{
+  "name": "hd3-camera-feedback",
+  "runs": [
+    "hd3-base",
+    "hd3-world"
+  ],
+  "labels": [
+    "基座系反馈",
+    "世界系反馈"
+  ],
+  "rms_mm": [
+    9.714458242905316,
+    5.337084556816527
+  ],
+  "base_peak_to_peak_mm": [
+    26.52074835563393,
+    26.404875772315982
+  ],
+  "window_s": 6.833333333333333,
+  "target_quiet_rms_mm": [
+    0.009550094748579445,
+    0.0005141943455035734
+  ],
+  "frame_count": 205,
+  "camera": "Gazebo camera sensor saved macro frames, 30 frames per simulated second",
+  "settings": [
+    "regulate_in_world=false\nbase_feedforward_mode='off'\nN_p=- 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n",
+    "regulate_in_world=true\nbase_feedforward_mode='off'\nN_p=- 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n"
+  ]
+}

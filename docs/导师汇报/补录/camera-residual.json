@@ -1,0 +1,30 @@
+{
+  "name": "camera-residual",
+  "runs": [
+    "pane-dynamics-p2",
+    "pane-ridge-p2"
+  ],
+  "labels": [
+    "残差关",
+    "残差开"
+  ],
+  "rms_mm": [
+    0.1139862934084046,
+    0.11258173303876244
+  ],
+  "base_peak_to_peak_mm": [
+    16.034433588080198,
+    16.038286219519858
+  ],
+  "window_s": 7.533333333333333,
+  "target_quiet_rms_mm": [
+    0.0008875560258746437,
+    0.0005194674322192944
+  ],
+  "frame_count": 226,
+  "camera": "Gazebo camera sensor saved macro frames, 30 frames per simulated second",
+  "settings": [
+    "regulate_in_world=true\nbase_feedforward_mode=legacy\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n",
+    "regulate_in_world=true\nbase_feedforward_mode=legacy\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n"
+  ]
+}

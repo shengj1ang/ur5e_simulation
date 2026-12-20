@@ -1,0 +1,30 @@
+{
+  "name": "hd3-camera-residual",
+  "runs": [
+    "hd3-dyn-p1",
+    "hd3-ridge-p1"
+  ],
+  "labels": [
+    "残差关",
+    "残差开"
+  ],
+  "rms_mm": [
+    0.4957628212904314,
+    0.4591188314887759
+  ],
+  "base_peak_to_peak_mm": [
+    26.3818176883353,
+    26.403931492867773
+  ],
+  "window_s": 6.833333333333333,
+  "target_quiet_rms_mm": [
+    0.0005962894672260238,
+    0.0005678376839564617
+  ],
+  "frame_count": 205,
+  "camera": "Gazebo camera sensor saved macro frames, 30 frames per simulated second",
+  "settings": [
+    "regulate_in_world=true\nbase_feedforward_mode=legacy\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n",
+    "regulate_in_world=true\nbase_feedforward_mode=legacy\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n"
+  ]
+}

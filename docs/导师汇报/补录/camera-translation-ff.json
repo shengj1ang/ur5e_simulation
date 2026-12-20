@@ -1,0 +1,30 @@
+{
+  "name": "camera-translation-ff",
+  "runs": [
+    "pane-world-v2",
+    "pane-velocity-v2"
+  ],
+  "labels": [
+    "平移前馈关",
+    "平移前馈开"
+  ],
+  "rms_mm": [
+    2.462842946184268,
+    0.10418606838840465
+  ],
+  "base_peak_to_peak_mm": [
+    16.037515449726698,
+    16.042070555119988
+  ],
+  "window_s": 7.533333333333333,
+  "target_quiet_rms_mm": [
+    0.0006453758240494229,
+    0.0007571833887359609
+  ],
+  "frame_count": 226,
+  "camera": "Gazebo camera sensor saved macro frames, 30 frames per simulated second",
+  "settings": [
+    "regulate_in_world=true\nbase_feedforward_mode='off'\nN_p=- 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n",
+    "regulate_in_world=true\nbase_feedforward_mode='off'\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n"
+  ]
+}
