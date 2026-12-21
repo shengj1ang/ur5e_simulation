@@ -19,6 +19,7 @@
 #include "std_srvs/Trigger.h"
 
 #include "sim_cartesian_velocity_control/OperationalSpaceDynamics.h"
+#include "sim_bringup/BaseMotionState.h"
 
 using namespace Eigen;
 
@@ -44,6 +45,7 @@ protected:
   // Subscriber for the arm state
   ros::Subscriber sub_arm_state_;
   ros::Subscriber sub_base_state_;
+  ros::Subscriber sub_base_motion_;
   ros::Subscriber sub_ee_ground_truth_;
   ros::Subscriber sub_now_equilibrium_;
   ros::Subscriber sub_presuppose_;
@@ -149,7 +151,36 @@ protected:
   ros::Publisher pub_sample_age_;
   // Longest gap still treated as continuous; a larger one means a stalled or
   // restarted publisher, and the derivative is dropped instead of spiking.
+  //
+  // It gates four separate things - the control period, the base acceleration
+  // difference, the dynamics message's validity and the commanded-omega latch
+  // - so it has to be read against the slowest input, not against the loop.
+  // It was hard-coded at 0.5 s, which is 125 cycles of a 250 Hz loop and 25 of
+  // a 50 Hz one: a stalled base feed stayed invisible for half a second. Size
+  // it at about three intervals of the slowest input that matters.
   double max_input_gap_;
+
+  // Where the base's motion comes from.
+  //
+  //   Odometry     nav_msgs/Odometry on pid_base_state_topic, and the
+  //                feedforward acceleration is a backward difference of the
+  //                transported twist taken in the callback. Every archived
+  //                result was measured this way and it is still the default,
+  //                so they all reproduce.
+  //   MotionState  sim_bringup/BaseMotionState, whose pose, twist and
+  //                acceleration all come from one symmetric quadratic fit -
+  //                see base_motion_state.py. The acceleration is taken from
+  //                the message and transported to the end effector
+  //                analytically instead of being differenced here.
+  //
+  // Why it matters: a backward difference has no rejection above the band at
+  // all, and its noise gain goes as 1/T, so it gets worse as the input gets
+  // faster - sqrt(2)/T is 71 at 50 Hz and 339 at 240 Hz. The fitted node
+  // exists precisely because of this (it was written after a 0.609 rad/s^2
+  // commanded yaw acceleration came back as 53.5), and this controller was
+  // differencing /base_pose_ground_truth itself and never reading it.
+  enum class BaseSource { Odometry, MotionState };
+  BaseSource base_source_;
 
   ////// STATE VARIABLES:
   // Arm state: position, orientation, and twist (in "ur5_arm_base_link")
@@ -193,6 +224,12 @@ protected:
   // Callbacks
   void state_arm_callback(const nav_msgs::OdometryConstPtr msg);
   void base_state_callback(const nav_msgs::OdometryConstPtr msg);
+  void base_motion_callback(const sim_bringup::BaseMotionStateConstPtr msg);
+  /** \brief The part both base sources share: store the pose and twist, and
+   * carry the twist to the end effector */
+  Vector3d update_base_pose_and_twist(const ros::Time& stamp);
+  /** \brief Tell the world the feedforward twist, as /check */
+  void publish_base_feedforward();
   void ee_ground_truth_state_callback(const nav_msgs::OdometryConstPtr msg);
   void presuppose_callback(const geometry_msgs::TwistConstPtr msg);
   void ee_dynamics_callback(

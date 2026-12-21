@@ -38,6 +38,46 @@ sim_cartesian_velocity_controller:
   # without this the command would keep climbing and the joint would jump
   # when it caught up. <=0 disables.
   max_command_lead: 0.1
+  # Watchdog on command_cart_vel, in seconds; <=0 disables it. The topic takes
+  # an unstamped geometry_msgs/Twist, so the arrival time is the only age there
+  # is, and without this nothing ever expires: on a velocity interface the arm
+  # keeps running at the last commanded twist after the commanding node dies.
+  # 0.2 s is ten missed messages from a 50 Hz commander. Raise it if you drive
+  # the topic by hand from rostopic pub without -r.
+  command_timeout: 0.2
+  # How close a joint may be driven to its position limit, in rad; <=0
+  # disables the guard. The inverse velocity kinematics knows nothing about
+  # joint range, so without this a command can be inverted straight into a hard
+  # stop - which is how a joint once wound a full turn into its lower limit,
+  # see the note on ur5e_robot in main.xacro. The whole joint velocity vector
+  # is scaled by one factor so the direction of the motion is kept; a joint
+  # already inside the band can still be driven out of it.
+  joint_limit_margin: 0.05
+  # The window the guard above holds each joint inside, root to tip, in rad.
+  # Left out, it is the robot description's own limits.
+  #
+  # shoulder_lift and elbow are narrowed to the elbow-up branch and nothing
+  # else - shoulder_lift negative, elbow positive, neither able to reach zero -
+  # so a branch flip during Cartesian operation is impossible rather than
+  # merely unlikely. The damped IK is a velocity solver and integrates, so it
+  # cannot flip a branch by itself; what this closes is the slow drift towards
+  # the extended arm, where the smallest singular value of the Jacobian goes to
+  # zero (measured: 0.0000 and a condition number of 2e12 at the extended pose,
+  # against 0.2140 and 8.6 at the init pose).
+  #
+  # 0.3 rather than 0.0 off zero, because joint_limit_margin holds the joint
+  # another 0.05 rad clear and a window ending at the singular value would let
+  # the arm creep to within that margin of it.
+  #
+  # IT HAS TO BE HERE AND NOT IN THE DESCRIPTION. Narrowing the description was
+  # tried and measured: the arm spawns fully extended with elbow at 0, which
+  # the window excludes, and the trajectory controller then cannot bring it to
+  # the init pose - it finished 1.9297 rad away with PATH_TOLERANCE_VIOLATED on
+  # elbow_joint. The guard runs only while this controller is running, so the
+  # trajectory controller keeps a free hand to bring the arm in first. See the
+  # note on ur5e_robot in main.xacro.
+  joint_min: [-3.0, -2.6,  0.3, -3.0, -3.0, -3.0]
+  joint_max: [ 3.0, -0.3,  2.6,  3.0,  3.0,  3.0]
   # Model-based position feedforward. The per-joint loop is a spring - its
   # torque is p*(q_cmd - q) with no integral term - so whatever torque a joint
   # has to hold shows up as a position error of that torque over p, and the arm
@@ -196,6 +236,46 @@ sim_cartesian_velocity_controller_sim:
   # without this the command would keep climbing and the joint would jump
   # when it caught up. <=0 disables.
   max_command_lead: 0.1
+  # Watchdog on command_cart_vel, in seconds; <=0 disables it. The topic takes
+  # an unstamped geometry_msgs/Twist, so the arrival time is the only age there
+  # is, and without this nothing ever expires: on a velocity interface the arm
+  # keeps running at the last commanded twist after the commanding node dies.
+  # 0.2 s is ten missed messages from a 50 Hz commander. Raise it if you drive
+  # the topic by hand from rostopic pub without -r.
+  command_timeout: 0.2
+  # How close a joint may be driven to its position limit, in rad; <=0
+  # disables the guard. The inverse velocity kinematics knows nothing about
+  # joint range, so without this a command can be inverted straight into a hard
+  # stop - which is how a joint once wound a full turn into its lower limit,
+  # see the note on ur5e_robot in main.xacro. The whole joint velocity vector
+  # is scaled by one factor so the direction of the motion is kept; a joint
+  # already inside the band can still be driven out of it.
+  joint_limit_margin: 0.05
+  # The window the guard above holds each joint inside, root to tip, in rad.
+  # Left out, it is the robot description's own limits.
+  #
+  # shoulder_lift and elbow are narrowed to the elbow-up branch and nothing
+  # else - shoulder_lift negative, elbow positive, neither able to reach zero -
+  # so a branch flip during Cartesian operation is impossible rather than
+  # merely unlikely. The damped IK is a velocity solver and integrates, so it
+  # cannot flip a branch by itself; what this closes is the slow drift towards
+  # the extended arm, where the smallest singular value of the Jacobian goes to
+  # zero (measured: 0.0000 and a condition number of 2e12 at the extended pose,
+  # against 0.2140 and 8.6 at the init pose).
+  #
+  # 0.3 rather than 0.0 off zero, because joint_limit_margin holds the joint
+  # another 0.05 rad clear and a window ending at the singular value would let
+  # the arm creep to within that margin of it.
+  #
+  # IT HAS TO BE HERE AND NOT IN THE DESCRIPTION. Narrowing the description was
+  # tried and measured: the arm spawns fully extended with elbow at 0, which
+  # the window excludes, and the trajectory controller then cannot bring it to
+  # the init pose - it finished 1.9297 rad away with PATH_TOLERANCE_VIOLATED on
+  # elbow_joint. The guard runs only while this controller is running, so the
+  # trajectory controller keeps a free hand to bring the arm in first. See the
+  # note on ur5e_robot in main.xacro.
+  joint_min: [-3.0, -2.6,  0.3, -3.0, -3.0, -3.0]
+  joint_max: [ 3.0, -0.3,  2.6,  3.0,  3.0,  3.0]
   # Model-based position feedforward. The per-joint loop is a spring - its
   # torque is p*(q_cmd - q) with no integral term - so whatever torque a joint
   # has to hold shows up as a position error of that torque over p, and the arm

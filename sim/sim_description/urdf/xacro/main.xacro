@@ -27,6 +27,35 @@
 
          A span under 2*pi fixes it. 3.0 rad each way is 172 degrees, more than
          anything in this project asks for (the SRDF poses stay inside 1.57). -->
+    <!-- THE ELBOW-UP WINDOW IS NOT ENFORCED HERE, AND THAT WAS MEASURED.
+         shoulder_lift was narrowed to [-2.6, -0.3] and elbow to [0.3, 2.6] in
+         this file, which are the windows that contain the elbow-up branch and
+         nothing else, and the startup sequence stopped working: the arm spawns
+         fully extended with elbow at 0, which those windows exclude, so the
+         arm comes up outside its own description's limits. The trajectory
+         controller then cannot drive it to the init pose - measured, the arm
+         finished 1.9297 rad away and arm_joint_controller rejected the goal
+         with PATH_TOLERANCE_VIOLATED, "elbow_joint path error -0.464645".
+
+         A window in the description is enforced by Gazebo's physics, by the
+         trajectory controller's tolerances and by MoveIt's state validity
+         check, and all three have to be satisfied from the spawn pose onwards
+         - including on the way out of a pose the window forbids. On real
+         hardware it is no better: the arm's own controller is what limits the
+         joints, and a UR5e parked outside a URDF window just makes MoveIt
+         refuse to plan from its own start state.
+
+         So the branch is held one level down instead, by joint_min/joint_max
+         on the Cartesian controller - see limitToJointRange() and
+         sim_vel_controller.yaml. That guard runs during Cartesian operation,
+         which is the phase where the branch actually matters, and it leaves
+         the trajectory controller free to bring the arm in from wherever it
+         spawned. The windows live there, not here.
+
+         The +-3.0 below stays for the reason it was written: a span under
+         2*pi stops a wrist winding a full turn into its limit. 3.0 rad is 172
+         degrees, more than anything in this project asks for (the SRDF poses
+         stay inside 1.57). -->
     <xacro:ur5e_robot prefix="" joint_limited="true"
         shoulder_pan_lower_limit="-3.0" shoulder_pan_upper_limit="3.0"
         shoulder_lift_lower_limit="-3.0" shoulder_lift_upper_limit="3.0"

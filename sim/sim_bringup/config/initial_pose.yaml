@@ -1,3 +1,25 @@
+# Where init_pose_start_controllers.py puts the arm before handing the joints
+# to the trajectory controller.
+#
+# This used to read elbow 0.0, shoulder_lift 0.0, shoulder_pan 1.0 and 1.0 on
+# all three wrists, which is not a working pose at all: shoulder_lift 0 with
+# elbow 0 is the fully extended arm, i.e. the elbow singularity. Measured on
+# this chain, the Jacobian's smallest singular value there is 0.0000 and its
+# condition number 2e12, against 0.2140 and 8.6 at the pose below; holding the
+# tool against a moving base costs 7.06 rad/s of joint velocity per m/s there
+# against 3.31 here. It is also the pose the IK solver's damping exists to
+# survive - see the comment on init() in cartesian_velocity_controller.cpp.
+#
+# These values are the SRDF 'init' pose: shoulder_lift negative and elbow
+# positive, which is elbow up, and the wrist carried below the forearm. Of the
+# 2746 poses in that branch that put the tool 0.35 to 0.75 m out, 0.15 to
+# 0.70 m up and pointing down within 30 degrees, the best measured 0.3158 for
+# the smallest singular value of the translational Jacobian against this pose's
+# 0.3022 - 4 %. There is nothing to gain by moving within the branch; what the
+# branch buys is not being at the pose above.
+#
+# joint_names and joint_values are zipped by name, so the order here only has
+# to be self-consistent, not the URDF's order.
 initial_pose:
   joint_names: ["elbow_joint",
                 "shoulder_lift_joint",
@@ -5,9 +27,9 @@ initial_pose:
                 "wrist_1_joint",
                 "wrist_2_joint",
                 "wrist_3_joint"]
-  joint_values: [0.0,
+  joint_values: [1.57,
+                 -1.57,
                  0.0,
-                 1.0,
-                 1.0,
-                 1.0,
-                 1.0]
+                 0.0,
+                 1.57,
+                 1.57]

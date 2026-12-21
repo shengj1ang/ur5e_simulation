@@ -93,11 +93,38 @@ and accept the noise, or raise the polynomial order, which is not implemented
 here - the fit is quadratic, and a quartic over a longer window would keep
 the band and still suppress the top end.
 
+THE TABLE ABOVE IS IN SAMPLES, AND THAT IS THE TRAP
+
+Every number in it was measured at 200 Hz. The lag is (window-1)/2 samples, so
+the default window of 15 is 35 ms there, 29 ms at 240 Hz and 140 ms at 50 Hz -
+and 35 ms is the figure the rest of the system is sized against
+(max_base_rotation_age in sim_vel_controller.yaml is 0.10 s because of it). The
+gain column moves the same way: the 23 % the window costs at 8 Hz at 200 Hz is
+a 2.8 Hz cost at 50 Hz, i.e. inside the disturbance band rather than above it.
+A window chosen in samples therefore means something different on every rig.
+
+So `window_seconds` is the parameter to use on anything whose sample rate is
+not 200 Hz. Given it, the node measures the rate the samples actually arrive at
+and sizes the window to span that duration, which keeps the lag and the
+attenuation fixed in seconds and hertz - the units the plant cares about -
+rather than in samples. `window` is still honoured and still the default, so
+every archived configuration keeps its behaviour exactly.
+
 Parameters (private):
-  window        samples in the fit, odd and >= 5. Larger is smoother and
-                later: the output lag is (window-1)/2 samples. See the table.
-  max_interval  s, the largest gap between consecutive samples the fit will
-                span. A longer gap restarts the fit and pauses output.
+  window          samples in the fit, odd and >= 5. Larger is smoother and
+                  later: the output lag is (window-1)/2 samples. See the table.
+  window_seconds  s, the span the fit should cover. Overrides `window` when
+                  positive: the node measures the sample interval and picks
+                  the odd sample count closest to this duration, so the lag is
+                  window_seconds/2 whatever the rate. 0 (the default) keeps
+                  `window`.
+  max_interval    s, the largest gap between consecutive samples the fit will
+                  span. A longer gap restarts the fit and pauses output. Unset
+                  it is three measured sample intervals, floored at 0.050 s,
+                  so that one dropped message does not restart the fit at any
+                  rate; 0.050 s on its own is only 2.5 intervals at 50 Hz.
+  rate_samples    how many intervals to measure before sizing. Only used when
+                  window_seconds is positive.
 """
 
 import importlib.util
@@ -145,22 +172,44 @@ def unwrap(previous, angle):
 class BaseMotionPublisher:
     """Fit the pose over a window and publish its centre."""
 
+    MIN_MAX_INTERVAL = 0.050     # s, the floor under a measured max_interval
+
     def __init__(self):
         self.window = int(rospy.get_param('~window', 15))
         if self.window < 5 or self.window % 2 == 0:
             rospy.logwarn('base_motion_state: window must be odd and at least 5, '
                           'got %d; using 5', self.window)
             self.window = 5
-        self.max_interval = rospy.Duration.from_sec(rospy.get_param('~max_interval', 0.050))
+        # A window asked for in seconds cannot be turned into samples until the
+        # sample rate is known, so the node measures it. Until then it collects
+        # intervals and publishes nothing, which is the same thing it does
+        # while the first window fills.
+        self.window_seconds = float(rospy.get_param('~window_seconds', 0.0))
+        self.rate_samples = max(2, int(rospy.get_param('~rate_samples', 20)))
+        self.sized = self.window_seconds <= 0.0
+        self.intervals = []
+        # Unset, max_interval follows the measured rate: three intervals, so a
+        # single dropped message is spanned rather than restarting the fit.
+        # 0.050 s is three intervals at 60 Hz and only 2.5 at 50 Hz, which is
+        # why it cannot stay a constant once the rate is a variable.
+        configured = rospy.get_param('~max_interval', None)
+        self.max_interval_configured = configured is not None
+        self.max_interval = rospy.Duration.from_sec(
+            float(configured) if self.max_interval_configured else self.MIN_MAX_INTERVAL)
         self.middle = self.window//2
         self.samples = []            # [(stamp, [x, y, z, roll, pitch, yaw])]
         self.last_angles = None
         self.publisher = rospy.Publisher('/gantry/base_motion_state', BaseMotionState,
                                          queue_size=1)
         self.fitted_odometry = rospy.Publisher('/gantry/base_odometry_fitted', Odometry, queue_size=1)
-        rospy.loginfo('base_motion_state: fitting a quadratic over %d samples, '
-                      'publishing the centre, so the output lags by %d samples',
-                      self.window, self.middle)
+        if self.sized:
+            rospy.loginfo('base_motion_state: fitting a quadratic over %d samples, '
+                          'publishing the centre, so the output lags by %d samples',
+                          self.window, self.middle)
+        else:
+            rospy.loginfo('base_motion_state: sizing the fit to cover %.4f s; '
+                          'measuring the sample rate over %d intervals first',
+                          self.window_seconds, self.rate_samples)
         self.subscriber = rospy.Subscriber('/base_pose_ground_truth', Odometry, self.receive,
                                            queue_size=10, tcp_nodelay=True)
 
@@ -176,6 +225,19 @@ class BaseMotionPublisher:
         if not all(map(math.isfinite, position + q)) or sum(v*v for v in q) <= 0.0:
             return
         stamp = odometry.header.stamp
+        if not self.sized:
+            # Collect intervals against the raw stream, before any of the
+            # window logic below can touch them.
+            if self.samples:
+                step = (stamp - self.samples[-1][0]).to_sec()
+                if 0.0 < step < 1.0:
+                    self.intervals.append(step)
+            else:
+                self.intervals = []
+            self.samples = [(stamp, None)]
+            if len(self.intervals) >= self.rate_samples:
+                self.size_window()
+            return
         if self.samples:
             step = stamp - self.samples[-1][0]
             if step == rospy.Duration():
@@ -209,6 +271,41 @@ class BaseMotionPublisher:
             fused.pose.pose = state.pose
             fused.twist.twist = state.twist
             self.fitted_odometry.publish(fused)
+
+    def size_window(self):
+        """Turn window_seconds into a sample count, from the measured rate.
+
+        The median interval, not the mean: a scheduling hiccup or one dropped
+        message would drag a mean and does not describe the rate.
+
+        The count is forced odd because the fit is evaluated at the window's
+        centre, which is what makes the group delay zero; an even window has no
+        centre sample to stamp the output with.
+        """
+        interval = float(np.median(self.intervals))
+        count = int(round(self.window_seconds/interval))
+        if count % 2 == 0:
+            count += 1
+        if count < 5:
+            rospy.logwarn('base_motion_state: %.4f s is %d samples at the measured '
+                          '%.1f Hz, below the 5 the quadratic fit needs; using 5, '
+                          'which spans %.4f s',
+                          self.window_seconds, count, 1.0/interval, 5*interval)
+            count = 5
+        self.window = count
+        self.middle = count//2
+        if not self.max_interval_configured:
+            self.max_interval = rospy.Duration.from_sec(
+                max(self.MIN_MAX_INTERVAL, 3.0*interval))
+        self.sized = True
+        self.samples = []
+        self.last_angles = None
+        rospy.loginfo('base_motion_state: measured %.1f Hz (%.4f s), so %.4f s is '
+                      '%d samples; the output lags by %d samples, %.4f s. '
+                      'max_interval %.4f s%s',
+                      1.0/interval, interval, self.window_seconds, self.window,
+                      self.middle, self.middle*interval, self.max_interval.to_sec(),
+                      '' if not self.max_interval_configured else ' (configured)')
 
     def fit(self, state, centre_stamp):
         """Quadratic least squares over the window, evaluated at its centre."""

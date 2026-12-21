@@ -92,6 +92,45 @@ public:
    */
   bool limitJointVelocities();
 
+  /** \brief Whether the last twist command has gone stale
+   *
+   * command_cart_vel takes an unstamped geometry_msgs/Twist and stores it, so
+   * without this nothing ever expires: a velocity interface would keep
+   * driving the arm at the last commanded twist after the commanding node
+   * died, the network dropped, or the loop was paused. Under Gazebo the
+   * position interface made that look harmless. On a real arm it is not.
+   *
+   * The age is measured against the arrival time of the last message, in the
+   * controller manager's own clock, so it is simulated time under Gazebo and
+   * wall time on hardware - the same clock the commanding node sleeps on
+   * either way.
+   */
+  bool commandIsStale(const ros::Time& time);
+
+  /** \brief Scale the commanded joint velocity so that no joint is driven
+   * past its position limit within one period
+   *
+   * joint_limits_ has been read out of the robot description since this
+   * controller was written and was never used anywhere. The inverse velocity
+   * kinematics knows nothing about joint range: asked to hold the tool
+   * against a base disturbance it will happily keep commanding velocity into
+   * a hard stop, which under Gazebo wound a joint a full turn into its lower
+   * limit (see the note on ur5e_robot in main.xacro) and on a real UR5e is a
+   * protective stop.
+   *
+   * The whole vector is scaled by one factor, as limitJointVelocities() does
+   * and for the same reason: clamping single joints would send the end
+   * effector somewhere other than where it was told to go, while a uniform
+   * scale keeps the direction and only slows the motion down. A joint already
+   * inside the margin band is still free to be driven out of it, so this
+   * cannot deadlock the arm against its own limit.
+   */
+  bool limitToJointRange(const ros::Duration& period);
+
+  /** \brief Read the window each joint is held inside, from the description
+   * or from a joint_min/joint_max override */
+  void loadJointWindow(ros::NodeHandle &n);
+
 protected:
   ros::Subscriber sub_command_; // Interface to external commands
 
@@ -117,6 +156,23 @@ protected:
   // How far the integrated position command may get ahead of the measured
   // position, in rad; <=0 disables the limit. See writeVelocityCommands().
   double max_command_lead_;
+  // Longest a twist command may go unrefreshed before it is treated as gone,
+  // in seconds; <=0 disables the watchdog. See commandIsStale().
+  double command_timeout_;
+  // How close a joint may be driven to its position limit, in rad; <=0
+  // disables the guard. See limitToJointRange().
+  double joint_limit_margin_;
+  // The window each joint is held inside, root to tip. Defaults to the robot
+  // description's own limits; joint_min/joint_max override them, which is how
+  // the elbow-up branch is held without narrowing the description - see the
+  // note on ur5e_robot in main.xacro for why that cannot go there.
+  std::vector<double> joint_min_;
+  std::vector<double> joint_max_;
+  // Arrival time of the last twist command. Written from the subscriber
+  // thread, read from the realtime thread, so it goes through a buffer -
+  // a ros::Time is two words and is not written atomically.
+  realtime_tools::RealtimeBuffer<ros::Time> last_command_stamp_;
+  bool command_stale_ = false;   // latched, so the warning is printed once
 
   // Model-based position feedforward - see computeFeedforwardOffset()
   KDL::Chain dyn_chain_;                      // kdl_chain_ plus the tip payload

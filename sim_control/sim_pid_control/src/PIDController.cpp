@@ -73,11 +73,35 @@ PIDController::PIDController(ros::NodeHandle &n,
   ROS_INFO("pid_controller: the kinematic feedforward takes the base's angular "
            "rate from '%s'", omega_lever.c_str());
 
-  std::string base_state_topic;
-  nh_.param<std::string>("/gantry/pid_base_state_topic", base_state_topic, "/base_pose_ground_truth");
-  sub_base_state_ = nh_.subscribe(base_state_topic, 1,
-                                  &PIDController::base_state_callback, this,
-                                  ros::TransportHints().reliable().tcpNoDelay());
+  // Where the base's motion comes from. An empty pid_base_motion_topic - the
+  // default - keeps the Odometry path and its in-callback backward difference,
+  // which is what every archived result was measured with. Set it to
+  // /gantry/base_motion_state to take the fitted acceleration instead; see the
+  // BaseSource comment in the header for why that is the better input.
+  std::string base_motion_topic;
+  nh_.param<std::string>("/gantry/pid_base_motion_topic", base_motion_topic, "");
+  if (!base_motion_topic.empty())
+  {
+    base_source_ = BaseSource::MotionState;
+    sub_base_motion_ = nh_.subscribe(base_motion_topic, 1,
+                                     &PIDController::base_motion_callback, this,
+                                     ros::TransportHints().reliable().tcpNoDelay());
+    ROS_INFO("pid_controller: base motion from '%s', with the fitted "
+             "acceleration transported to the end effector analytically",
+             base_motion_topic.c_str());
+  }
+  else
+  {
+    base_source_ = BaseSource::Odometry;
+    std::string base_state_topic;
+    nh_.param<std::string>("/gantry/pid_base_state_topic", base_state_topic, "/base_pose_ground_truth");
+    sub_base_state_ = nh_.subscribe(base_state_topic, 1,
+                                    &PIDController::base_state_callback, this,
+                                    ros::TransportHints().reliable().tcpNoDelay());
+    ROS_INFO("pid_controller: base motion from '%s', with the feedforward "
+             "acceleration differenced in the callback",
+             base_state_topic.c_str());
+  }
 
   sub_presuppose_ = nh_.subscribe("/presuppose", 1,
                                   &PIDController::presuppose_callback, this,
@@ -148,7 +172,17 @@ PIDController::PIDController(ros::NodeHandle &n,
   base_real_orientation_.setIdentity();
   last_control_time_ = ros::Time(0);
   last_base_state_time_ = ros::Time(0);
-  max_input_gap_ = 0.5;
+  // Was hard-coded at 0.5 s. See the member's declaration for what it gates
+  // and why that is far too lax once the loop is slower than the simulation's.
+  nh_.param<double>("max_input_gap", max_input_gap_, 0.5);
+  if (max_input_gap_ <= 0.0)
+  {
+    ROS_ERROR("max_input_gap must be positive, got %f; using 0.5",
+              max_input_gap_);
+    max_input_gap_ = 0.5;
+  }
+  ROS_INFO("pid_controller: inputs older than %.4f s are treated as stalled",
+           max_input_gap_);
   pid_flag_ = false;
   transformation = false;
   pid_ready_flag_ = false;
@@ -218,19 +252,15 @@ void PIDController::commanded_rotation_callback(const geometry_msgs::Vector3Stam
   commanded_omega_time_ = msg->header.stamp.isZero() ? ros::Time::now() : msg->header.stamp;
 }
 
-void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
+/** \brief The part both base sources share
+ *
+ * base_real_position_, base_real_orientation_ and base_real_twist_ are already
+ * stored when this runs. It carries the twist to the end effector and returns
+ * the lever arm it used, which the caller needs to transport an acceleration
+ * the same way.
+ */
+Vector3d PIDController::update_base_pose_and_twist(const ros::Time& stamp)
 {
-  const bool first = !have_base_state_;
-  have_base_state_ = true;
-  base_real_position_ << msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z;
-
-  base_real_orientation_.coeffs() << msg->pose.pose.orientation.x,
-      msg->pose.pose.orientation.y,
-      msg->pose.pose.orientation.z,
-      msg->pose.pose.orientation.w;
-
-  base_real_twist_ << msg->twist.twist.linear.x, msg->twist.twist.linear.y, msg->twist.twist.linear.z,
-      msg->twist.twist.angular.x, msg->twist.twist.angular.y, msg->twist.twist.angular.z;
   // Rigid-body transport of the base motion to the end effector:
   //     v_ee = v_base + omega_base x r,     r = p_ee - p_base
   // r is the lever arm from the arm base to the end effector, so it is the
@@ -253,7 +283,7 @@ void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
   {
     // Zero until the generator publishes, and zero again once it stops, which
     // is what a case that commands no rotation should contribute.
-    const ros::Time now = msg->header.stamp.isZero() ? ros::Time::now() : msg->header.stamp;
+    const ros::Time now = stamp.isZero() ? ros::Time::now() : stamp;
     const double age = (now - commanded_omega_time_).toSec();
     mid = (commanded_omega_time_.isZero() || age < 0.0 || age > max_input_gap_)
         ? Vector3d::Zero() : commanded_omega_;
@@ -264,6 +294,41 @@ void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
   {
     model_affect_ee_twist_.topRows(3) += mid.cross(lever_arm);
   }
+  return lever_arm;
+}
+
+/** \brief Tell the world the feedforward twist, as /check */
+void PIDController::publish_base_feedforward()
+{
+  geometry_msgs::Twist model_affect_ee_twist_msgs;
+  model_affect_ee_twist_msgs.linear.x = model_affect_ee_twist_(0);
+  model_affect_ee_twist_msgs.linear.y = model_affect_ee_twist_(1);
+  model_affect_ee_twist_msgs.linear.z = model_affect_ee_twist_(2);
+  model_affect_ee_twist_msgs.angular.x = model_affect_ee_twist_(3);
+  model_affect_ee_twist_msgs.angular.y = model_affect_ee_twist_(4);
+  model_affect_ee_twist_msgs.angular.z = model_affect_ee_twist_(5);
+  pub_feedback_.publish(model_affect_ee_twist_msgs);
+
+  // ROS_INFO("getting the model state");
+  std::cout << "for feedforward: " << model_affect_ee_twist_.transpose() << std::endl;
+}
+
+void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
+{
+  const bool first = !have_base_state_;
+  have_base_state_ = true;
+  base_real_position_ << msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z;
+
+  base_real_orientation_.coeffs() << msg->pose.pose.orientation.x,
+      msg->pose.pose.orientation.y,
+      msg->pose.pose.orientation.z,
+      msg->pose.pose.orientation.w;
+
+  base_real_twist_ << msg->twist.twist.linear.x, msg->twist.twist.linear.y, msg->twist.twist.linear.z,
+      msg->twist.twist.angular.x, msg->twist.twist.angular.y, msg->twist.twist.angular.z;
+
+  const ros::Time arrival = msg->header.stamp;
+  update_base_pose_and_twist(arrival);
 
   // This callback fires once per /base_pose_ground_truth message (50 Hz from the
   // p3d plugin), so the difference above spans one message interval - about
@@ -285,22 +350,93 @@ void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
   last_base_state_time_ = stamp;
   last_model_effect_ee_twist_ = model_affect_ee_twist_;
 
-  geometry_msgs::Twist model_affect_ee_twist_msgs;
-  model_affect_ee_twist_msgs.linear.x = model_affect_ee_twist_(0);
-  model_affect_ee_twist_msgs.linear.y = model_affect_ee_twist_(1);
-  model_affect_ee_twist_msgs.linear.z = model_affect_ee_twist_(2);
-  model_affect_ee_twist_msgs.angular.x = model_affect_ee_twist_(3);
-  model_affect_ee_twist_msgs.angular.y = model_affect_ee_twist_(4);
-  model_affect_ee_twist_msgs.angular.z = model_affect_ee_twist_(5);
-  pub_feedback_.publish(model_affect_ee_twist_msgs);
+  publish_base_feedforward();
 
   // An equilibrium that arrived before any base pose did could not be carried
   // into world at the time. Do it now that there is a base pose.
   if (first && regulate_in_world_ && !equilibrium_world_valid_)
     latch_equilibrium_in_world();
+}
 
-  // ROS_INFO("getting the model state");
-  std::cout << "for feedforward: " << model_affect_ee_twist_.transpose() << std::endl;
+/** \brief Base motion from the fitted BaseMotionState
+ *
+ * The difference that matters is the acceleration. The Odometry path above
+ * differences the transported twist across one message interval, which has no
+ * rejection above the band and a noise gain of sqrt(2)/T - so it gets worse,
+ * not better, as the input rate goes up. This path takes the acceleration the
+ * publisher already fitted and transports it to the end effector in closed
+ * form instead:
+ *
+ *     a_ee = a_base + alpha x r + omega x (omega x r)
+ *
+ * with r the lever arm from the arm's base to the end effector. The two cross
+ * terms are what a difference of the transported twist produced implicitly;
+ * here they are the real ones, from the fitted alpha rather than from
+ * differencing omega. The angular rows are alpha itself, as the angular rows
+ * of the difference were.
+ *
+ * omega_lever_ selects omega exactly as it does for the twist, and dropping
+ * the lever term with `none` drops both cross terms with it: keeping the
+ * acceleration's share of a lever arm whose velocity share was dropped would
+ * feed forward against a rotation the twist is pretending is not there.
+ *
+ * `commanded` is honoured for omega and not for alpha - the generator's
+ * commanded angular acceleration is published separately, on
+ * /gantry/target_angular_acceleration, and this node does not read it. So with
+ * `commanded` the centripetal term uses the commanded rate and the tangential
+ * term uses the fitted one. Say so rather than pretend otherwise; `none` and
+ * `measured` are both self-consistent.
+ */
+void PIDController::base_motion_callback(const sim_bringup::BaseMotionStateConstPtr msg)
+{
+  const bool first = !have_base_state_;
+  have_base_state_ = true;
+  base_real_position_ << msg->pose.position.x, msg->pose.position.y, msg->pose.position.z;
+
+  base_real_orientation_.coeffs() << msg->pose.orientation.x,
+      msg->pose.orientation.y,
+      msg->pose.orientation.z,
+      msg->pose.orientation.w;
+
+  base_real_twist_ << msg->twist.linear.x, msg->twist.linear.y, msg->twist.linear.z,
+      msg->twist.angular.x, msg->twist.angular.y, msg->twist.angular.z;
+
+  const ros::Time stamp = msg->header.stamp.isZero() ? ros::Time::now()
+                                                     : msg->header.stamp;
+  const Vector3d lever_arm = update_base_pose_and_twist(stamp);
+
+  if (msg->acceleration_valid)
+  {
+    const Vector3d linear(msg->acceleration.linear.x, msg->acceleration.linear.y,
+                          msg->acceleration.linear.z);
+    const Vector3d alpha(msg->acceleration.angular.x, msg->acceleration.angular.y,
+                         msg->acceleration.angular.z);
+    // The same omega the twist was built from, so the two are consistent.
+    const Vector3d omega = model_affect_ee_twist_.bottomRows(3);
+    model_affect_ee_acc_.topRows(3) = linear;
+    model_affect_ee_acc_.bottomRows(3) = alpha;
+    if (omega_lever_ != OmegaLever::None)
+    {
+      model_affect_ee_acc_.topRows(3) +=
+          alpha.cross(lever_arm) + omega.cross(omega.cross(lever_arm));
+    }
+  }
+  else
+  {
+    // The publisher says its fit is not usable - it is still filling its
+    // window, or it has just restarted across a gap. Report no acceleration
+    // rather than the last one, which is what the Odometry path does across
+    // the same kind of gap.
+    model_affect_ee_acc_.setZero();
+  }
+
+  last_base_state_time_ = stamp;
+  last_model_effect_ee_twist_ = model_affect_ee_twist_;
+
+  publish_base_feedforward();
+
+  if (first && regulate_in_world_ && !equilibrium_world_valid_)
+    latch_equilibrium_in_world();
 }
 
 /** \brief Carry the current equilibrium into the world frame and keep it

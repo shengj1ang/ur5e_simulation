@@ -210,32 +210,69 @@ bool KinematicChainControllerBase<JI>::init(JI *robot, ros::NodeHandle &n)
 
 
   // Parsing joint limits from urdf model along kdl chain
-  std::shared_ptr<const urdf::Link> link_ = model.getLink(tip_name);
-  std::shared_ptr<const urdf::Joint> joint_;
+  //
+  // THIS USED TO BE OFF BY ONE, and it went unnoticed because nothing read
+  // joint_limits_ for years. It walked up from tip_name taking each link's
+  // parent_joint, which starts at ee_link, whose parent joint is the FIXED
+  // ee_fixed_joint. A fixed joint has no <limit>, so the first iteration wrote
+  // min = max = 0 into the last slot - the slot wrist_3_joint belongs in - and
+  // every real joint landed one place too low, which left shoulder_pan_joint's
+  // limits never read at all and shoulder_lift_joint's sitting in its slot.
+  //
+  // Measured once limitToJointRange() became the first consumer: with
+  // shoulder_lift narrowed to [-2.6, -0.3] in main.xacro, index 0 carried that
+  // window while joint_msr_.q(0) was shoulder_pan at 0.0, so the guard read
+  // the arm as 0.35 rad outside its limit and scaled the whole joint velocity
+  // to zero on every cycle.
+  //
+  // The chain's own segments are the right thing to walk: they are in
+  // root -> tip order, which is the order joint_msr_.q and joint_handles_ use,
+  // and skipping KDL::Joint::None skips exactly the fixed joints that carry no
+  // entry in those arrays. The loop below is the same test the joint handle
+  // loop further down already uses, so the two orderings cannot drift apart.
   joint_limits_.min.resize(kdl_chain_.getNrOfJoints());
   joint_limits_.max.resize(kdl_chain_.getNrOfJoints());
   joint_limits_.center.resize(kdl_chain_.getNrOfJoints());
-  int index;
 
-  for (std::size_t i = 0; i < kdl_chain_.getNrOfJoints() && link_; i++)
+  std::size_t limit_index = 0;
+  for (std::size_t i = 0; i < kdl_chain_.getNrOfSegments(); i++)
   {
-    joint_ = model.getJoint(link_->parent_joint->name);
-    ROS_INFO("Getting limits for joint: %s", joint_->name.c_str());
-    index = kdl_chain_.getNrOfJoints() - i - 1;
+    const KDL::Joint& chain_joint = kdl_chain_.getSegment(i).getJoint();
+    if (chain_joint.getType() == KDL::Joint::None)
+      continue;
+    if (limit_index >= kdl_chain_.getNrOfJoints())
+      break;
 
-    if(joint_->limits){
-      joint_limits_.min(index) = joint_->limits->lower;
-      joint_limits_.max(index) = joint_->limits->upper;
-      joint_limits_.center(index) = (joint_limits_.min(index) +
-                                     joint_limits_.max(index))/2;
-    }else{
-      joint_limits_.min(index) = 0;
-      joint_limits_.max(index) = 0;
-      joint_limits_.center(index) = 0;
-      ROS_INFO("joint_->limits is NULL %s",joint_->name.c_str());
+    std::shared_ptr<const urdf::Joint> joint_ = model.getJoint(chain_joint.getName());
+    if (joint_ && joint_->limits)
+    {
+      joint_limits_.min(limit_index) = joint_->limits->lower;
+      joint_limits_.max(limit_index) = joint_->limits->upper;
+      joint_limits_.center(limit_index) = (joint_limits_.min(limit_index) +
+                                           joint_limits_.max(limit_index))/2;
+      ROS_INFO("Joint %s (%lu) is limited to [%.4f, %.4f] rad",
+               chain_joint.getName().c_str(), limit_index,
+               joint_limits_.min(limit_index), joint_limits_.max(limit_index));
     }
-
-    link_ = model.getLink(link_->getParent()->name);
+    else
+    {
+      // A continuous joint, or one the description carries no limits for.
+      // Zero in both leaves anything reading these able to tell that there is
+      // no window rather than being handed a window of zero width.
+      joint_limits_.min(limit_index) = 0;
+      joint_limits_.max(limit_index) = 0;
+      joint_limits_.center(limit_index) = 0;
+      ROS_WARN("Joint %s (%lu) carries no position limits; nothing will hold "
+               "it inside a range", chain_joint.getName().c_str(), limit_index);
+    }
+    limit_index++;
+  }
+  if (limit_index != kdl_chain_.getNrOfJoints())
+  {
+    ROS_ERROR("Found limits for %lu of the chain's %u joints; the joint "
+              "position guard is not safe to use",
+              limit_index, kdl_chain_.getNrOfJoints());
+    return false;
   }
 
   ROS_INFO("Getting joint handles");

@@ -1,0 +1,103 @@
+# The real rig: a 50 Hz control loop against a base feed of up to 240 Hz.
+#
+# Loaded on top of pid_params.yaml, so only these keys change. Pass it as
+# PID_PARAMS_FILE's companion:
+#
+#   roslaunch sim_pid_control pid_controller.launch \
+#       PID_OVERRIDES_FILE:=$(rospack find sim_pid_control)/config/pid_params_realrig.yaml
+#
+# NOTHING IN HERE IS TUNED. The gains are pid_params.yaml's, measured on a
+# 250 Hz loop against a 50 Hz base pose, and they are carried over unchanged
+# because a gain this file invented would be a guess wearing a measurement's
+# clothes. What this file does change is the handful of numbers that are wrong
+# by construction once the rates move - the ones whose units are seconds or
+# samples rather than gain - plus the input the feedforward reads. Retuning is
+# a measurement, and it has to be made on the rig.
+#
+# ---------------------------------------------------------------------------
+# Loop rate
+#
+# K_p, K_i and K_d all act on measured elapsed time rather than on the nominal
+# period (see the TIMING comment in PIDController.h), so moving the loop from
+# 250 Hz to 50 Hz does not silently change what any of them mean. What it does
+# change is the delay: the command is now up to 20 ms old by the time the next
+# one replaces it, against 4 ms, which is phase the loop has to pay for out of
+# its stability margin. pid_params_6dof_ff.yaml's note on why the low loop gain
+# there is load bearing applies here with more force, not less.
+frequency: 50
+
+# ---------------------------------------------------------------------------
+# What counts as a stalled input
+#
+# This was hard-coded at 0.5 s and is now a parameter. It gates the control
+# period, the base acceleration difference, the dynamics message's validity and
+# the commanded-omega latch. At 0.5 s against a 50 Hz loop a stalled base feed
+# stayed invisible for 25 cycles.
+#
+# 0.06 s is three periods of the 50 Hz loop, which is the slowest input in the
+# chain: the base feed is faster, and the dynamics controller publishes at
+# 125 Hz. Three rather than one so that a single late message does not reset
+# the integrator.
+#
+# KNOWN GAP, so it is not discovered on the rig: max_input_gap does not gate
+# the *use* of model_affect_ee_twist_. A base feed that stops leaves the last
+# transported twist in place and N_p keeps feeding it forward. The
+# acceleration is zeroed across a gap and the twist is not. Watch
+# /pid_control/sample_age, whose x component is the base sample's age.
+max_input_gap: 0.06
+
+# ---------------------------------------------------------------------------
+# Where the base motion comes from
+#
+# The fitted publisher, not the raw pose. The Odometry path differences the
+# transported twist in its callback, which has no rejection above the band and
+# a noise gain of sqrt(2)/T - 71 at 50 Hz, 339 at 240 Hz. So the faster the
+# base feed, the worse that estimate gets, which is exactly backwards. This
+# path takes base_motion_state.py's fitted acceleration and transports it to
+# the end effector in closed form instead.
+#
+# THE PUBLISHER NEEDS ITS WINDOW SET IN SECONDS, and that is a node parameter,
+# not a key in this file:
+#
+#   <node pkg="sim_bringup" type="base_motion_state.py" name="gantry_base_motion_state">
+#     <param name="window_seconds" value="0.075"/>
+#   </node>
+#
+# Its `window` default of 15 samples is 35 ms of lag at 200 Hz, 29 ms at 240 Hz
+# and 140 ms at 50 Hz - the number is in samples, so it means something
+# different on every rig. 0.075 s reproduces the 15-sample, 200 Hz window the
+# archived results were measured with, in the unit the plant cares about. It
+# costs 1.2 % of gain at 1.75 Hz and 23 % at 8 Hz, so shorten it if the rig's
+# disturbance reaches the top of that range.
+/gantry/pid_base_motion_topic: /gantry/base_motion_state
+
+# ---------------------------------------------------------------------------
+# The learned inertia correction cannot run at 50 Hz
+#
+# It is not a key in this file - it lives on
+# sim_cartesian_velocity_controller_sim in sim_vel_controller.yaml, and it only
+# exists on the simulated instantiation anyway - but the reason has to be
+# written down somewhere a reader of this file will find it.
+#
+# inertia_correction_low_pass_hz is 20.61, the carriage's own natural
+# frequency, and that is a fact about the machine rather than about the loop:
+# a correction asked for above it cannot be answering carriage motion. A 50 Hz
+# loop has its Nyquist at 25 Hz, so a 20.61 Hz corner discretised there is not
+# a low pass any more - there is no band left between the corner and Nyquist
+# for it to roll off in. Lowering the corner does not rescue it either, because
+# then it is no longer the carriage's frequency and the physical argument for
+# the term goes with it.
+#
+# So: either the correction is dropped on the real rig, or the loop runs above
+# about 100 Hz. Do not split the difference; a corner at 0.4 of Nyquist is the
+# configuration that looks like it is working and is not.
+#
+# ---------------------------------------------------------------------------
+# Also not set here, and deliberately
+#
+# N_d multiplies the feedforward acceleration, and with the fitted input above
+# it is finally reading a number worth multiplying - pid_params.yaml's values
+# were divided down to survive a 20x inflated estimate, and pid_params_6dof_ff
+# zeroes it outright because it was "the term that reads a differentiated base
+# twist". It is no longer that term. Whether it is now worth turning up is a
+# measurement on the rig, and this file does not guess at it.

@@ -97,6 +97,19 @@ bool CartesianVelocityControllerBase<T>::init(T *robot, ros::NodeHandle &n)
   n.param("ik_lambda", ik_lambda_, 0.2);
   n.param("max_joint_velocity", max_joint_velocity_, 3.14);
   n.param("max_command_lead", max_command_lead_, 0.1);
+  // Watchdog on the twist command, and the joint position guard. Both are on
+  // by default: an unguarded velocity interface is the wrong default to ship
+  // to a real arm, and away from a joint limit the guard changes nothing, so
+  // turning them on costs the simulation nothing either. <=0 disables.
+  //
+  // 0.2 s is ten missed messages from a 50 Hz commander and fifty from the
+  // 250 Hz simulation loop, which is slack enough that an ordinary scheduling
+  // hiccup does not trip it and short enough that a dead commander stops the
+  // arm before it has gone far. Raise it if you drive command_cart_vel by hand
+  // from rostopic pub without -r, which otherwise expires after one message.
+  n.param("command_timeout", command_timeout_, 0.2);
+  n.param("joint_limit_margin", joint_limit_margin_, 0.05);
+  loadJointWindow(n);
   n.param("ff_gravity", ff_gravity_, 1.0);
   n.param("ff_coriolis", ff_coriolis_, 1.0);
 
@@ -109,6 +122,18 @@ bool CartesianVelocityControllerBase<T>::init(T *robot, ros::NodeHandle &n)
            "%.4f, joint velocity capped at %.3f rad/s, command lead limited to "
            "%.3f rad",
            ik_sigma_min_, ik_lambda_, max_joint_velocity_, max_command_lead_);
+  if (command_timeout_ > 0.0)
+    ROS_INFO("Cartesian velocity controller: command watchdog at %.3f s",
+             command_timeout_);
+  else
+    ROS_WARN("Cartesian velocity controller: command watchdog disabled; a "
+             "commanded twist will never expire");
+  if (joint_limit_margin_ > 0.0)
+    ROS_INFO("Cartesian velocity controller: joints held %.3f rad clear of "
+             "their position limits", joint_limit_margin_);
+  else
+    ROS_WARN("Cartesian velocity controller: joint position guard disabled; "
+             "nothing stops a command driving a joint into its hard stop");
   fk_vel_solver_.reset(new KDL::ChainFkSolverVel_recursive(this->kdl_chain_));
   fk_pos_solver_.reset(new KDL::ChainFkSolverPos_recursive(this->kdl_chain_));
 
@@ -318,6 +343,11 @@ void CartesianVelocityControllerBase<T>::starting(const ros::Time& time)
   // differentiate across the gap.
   this->resetJointStateEstimate();
   x_dt_des_ = KDL::Twist::Zero();
+  // Seed the watchdog with now rather than zero, so that the first cycles
+  // after a switch-in are a normal "no command yet" (x_dt_des_ is already
+  // zero) instead of an immediate stale warning.
+  last_command_stamp_.initRT(time);
+  command_stale_ = false;
   last_publish_time_ = time;
 }
 
@@ -331,6 +361,11 @@ void CartesianVelocityControllerBase<T>::update(const ros::Time& time, const ros
   // velocity the hardware interface reports is not usable under Gazebo - see
   // readJointStates() in kinematic_chain_controller_base.h.
   this->readJointStates(period);
+
+  // Expire a command that has stopped being refreshed before it is inverted,
+  // so a dead commander coasts to zero rather than holding its last twist.
+  if (commandIsStale(time))
+    x_dt_des_ = KDL::Twist::Zero();
 
   // Compute inverse kinematics velocity solver. A positive return value is
   // E_CONVERGE_PINV_SINGULAR: the solution is usable but damped, i.e. the arm
@@ -350,10 +385,11 @@ void CartesianVelocityControllerBase<T>::update(const ros::Time& time, const ros
   }
 
   const bool velocity_limited = limitJointVelocities();
+  const bool range_limited = limitToJointRange(period);
   // The acceleration reference assumes the arm can execute the tracking motion.
   reference_ik_status_ = ik_ret;
-  reference_speed_limited_ = velocity_limited;
-  reference_unconstrained_ = ik_ret == 0 && !velocity_limited;
+  reference_speed_limited_ = velocity_limited || range_limited;
+  reference_unconstrained_ = ik_ret == 0 && !velocity_limited && !range_limited;
   computeFeedforwardOffset();
   writeVelocityCommands(time, period);
 
@@ -415,6 +451,174 @@ bool CartesianVelocityControllerBase<T>::limitJointVelocities()
   return false;
 }
 
+/** \brief Read the window each joint is held inside
+ *
+ * The robot description's limits are the default. joint_min and joint_max
+ * override them for this guard only, which is what lets a configuration branch
+ * be held during Cartesian operation without narrowing the description - a
+ * description the arm spawns outside of cannot be driven back in, measured;
+ * see the note on ur5e_robot in main.xacro.
+ *
+ * An override is all-or-nothing and is rejected unless it is the right length
+ * and every entry has a positive span, because a half-applied window is worse
+ * than none: the guard would hold some joints inside a branch and let the rest
+ * leave it, which is a configuration no caller asked for.
+ */
+template<typename T>
+void CartesianVelocityControllerBase<T>::loadJointWindow(ros::NodeHandle &n)
+{
+  const unsigned int n_joints = this->kdl_chain_.getNrOfJoints();
+  joint_min_.resize(n_joints);
+  joint_max_.resize(n_joints);
+  for (unsigned int i = 0; i < n_joints; i++)
+  {
+    joint_min_[i] = this->joint_limits_.min(i);
+    joint_max_[i] = this->joint_limits_.max(i);
+  }
+
+  std::vector<double> low, high;
+  const bool have_low = n.getParam("joint_min", low);
+  const bool have_high = n.getParam("joint_max", high);
+  if (!have_low && !have_high)
+    return;
+  if (!have_low || !have_high)
+  {
+    ROS_ERROR("Cartesian velocity controller: joint_min and joint_max have to "
+              "be given together; the description's own limits are kept");
+    return;
+  }
+  if (low.size() != n_joints || high.size() != n_joints)
+  {
+    ROS_ERROR("Cartesian velocity controller: joint_min has %lu entries and "
+              "joint_max %lu, the chain has %u joints; the description's own "
+              "limits are kept", low.size(), high.size(), n_joints);
+    return;
+  }
+  for (unsigned int i = 0; i < n_joints; i++)
+  {
+    if (high[i] - low[i] <= 2.0*joint_limit_margin_)
+    {
+      ROS_ERROR("Cartesian velocity controller: joint_min[%u] %.4f and "
+                "joint_max[%u] %.4f leave no room for a %.4f rad margin on "
+                "both sides; the description's own limits are kept",
+                i, low[i], i, high[i], joint_limit_margin_);
+      return;
+    }
+  }
+
+  joint_min_ = low;
+  joint_max_ = high;
+  for (unsigned int i = 0; i < n_joints; i++)
+    ROS_INFO("Cartesian velocity controller: %s is held inside [%.4f, %.4f] "
+             "rad (description says [%.4f, %.4f])",
+             this->joint_handles_[i].getName().c_str(), joint_min_[i],
+             joint_max_[i], this->joint_limits_.min(i), this->joint_limits_.max(i));
+}
+
+/** \brief Whether the last twist command has gone stale
+ *
+ * See the declaration for why a velocity interface cannot do without this.
+ */
+template<typename T>
+bool CartesianVelocityControllerBase<T>::commandIsStale(const ros::Time& time)
+{
+  if (command_timeout_ <= 0.0)
+    return false;
+
+  const ros::Time last = *last_command_stamp_.readFromRT();
+  if (last.isZero())
+    return false;         // starting() has not run, so there is no age to take
+
+  const double age = (time - last).toSec();
+  // A negative age is a clock that went backwards - a Gazebo reset - and says
+  // nothing about the commander, so it is not treated as a stall.
+  if (age < 0.0 || age <= command_timeout_)
+  {
+    if (command_stale_)
+      ROS_INFO("Cartesian velocity controller: commands are back, resuming");
+    command_stale_ = false;
+    return false;
+  }
+
+  if (!command_stale_)
+  {
+    ROS_WARN("Cartesian velocity controller: no command on command_cart_vel "
+             "for %.3f s (timeout %.3f s), commanding zero velocity",
+             age, command_timeout_);
+    command_stale_ = true;
+  }
+  return true;
+}
+
+/** \brief Scale the commanded joint velocity so that no joint is driven past
+ * its position limit within one period
+ *
+ * See the declaration. The room each joint has is measured in the direction it
+ * is being driven and floored at zero, so a joint that is already inside the
+ * margin band contributes a zero allowance only while the command pushes it
+ * further in - a command that takes it back out is unconstrained, and the arm
+ * can always be driven away from a limit it has reached.
+ */
+template<typename T>
+bool CartesianVelocityControllerBase<T>::limitToJointRange(const ros::Duration& period)
+{
+  if (joint_limit_margin_ <= 0.0)   // disabled
+    return false;
+
+  const double dt = period.toSec();
+  if (dt <= 0.0)
+    return false;
+
+  double scale = 1.0;
+  int binding = -1;
+  for (unsigned int i = 0; i < q_dt_cmd_.rows(); i++)
+  {
+    const double v = q_dt_cmd_(i);
+    if (v == 0.0)
+      continue;
+
+    const double low = joint_min_[i] + joint_limit_margin_;
+    const double high = joint_max_[i] - joint_limit_margin_;
+    // A continuous joint, or one whose description carries no limits, comes
+    // out of the base class with min == max == 0. There is no window to hold
+    // it inside, so leave it to the velocity cap.
+    if (high <= low)
+      continue;
+
+    const double q = this->joint_msr_.q(i);
+    const double room = (v > 0.0) ? std::max(0.0, high - q)
+                                  : std::max(0.0, q - low);
+    const double allowed = room / dt;
+    const double speed = std::fabs(v);
+    if (allowed < speed)
+    {
+      const double joint_scale = allowed / speed;
+      if (joint_scale < scale)
+      {
+        scale = joint_scale;
+        binding = static_cast<int>(i);
+      }
+    }
+  }
+
+  if (binding < 0)
+    return false;
+
+  for (unsigned int i = 0; i < q_dt_cmd_.rows(); i++)
+    q_dt_cmd_(i) *= scale;
+
+  ROS_WARN_THROTTLE(5.0, "Cartesian velocity controller: %s is %.4f rad from "
+                         "its guarded limit, the joint velocity was scaled by "
+                         "%.3f to keep it inside",
+                    this->joint_handles_[binding].getName().c_str(),
+                    std::min(joint_max_[binding] - joint_limit_margin_ -
+                                 this->joint_msr_.q(binding),
+                             this->joint_msr_.q(binding) -
+                                 joint_min_[binding] - joint_limit_margin_),
+                    scale);
+  return scale < 0.999;
+}
+
 /*!
  * \brief Subscriber's callback: copies twist commands
  */
@@ -427,6 +631,10 @@ void CartesianVelocityControllerBase<T>::command_cart_vel(const geometry_msgs::T
     x_dt_des_.rot(0) = msg->angular.x;
     x_dt_des_.rot(1) = msg->angular.y;
     x_dt_des_.rot(2) = msg->angular.z;
+    // Unstamped message, so the arrival time is the only age there is. Taken
+    // after the twist is stored, so the realtime thread never sees a fresh
+    // stamp against a twist that is not yet written.
+    last_command_stamp_.writeFromNonRT(ros::Time::now());
 }
 
 
