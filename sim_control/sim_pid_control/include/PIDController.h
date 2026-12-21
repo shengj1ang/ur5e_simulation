@@ -160,6 +160,23 @@ protected:
   // it at about three intervals of the slowest input that matters.
   double max_input_gap_;
 
+  // The two frames this node speaks. base_link and ee_link are the simulated
+  // robot's, and they were hard-coded in three places. ur_robot_driver does
+  // not publish an ee_link at all - the modern ur_description dropped it and
+  // tool0 is the convention - so on hardware these have to be settable.
+  std::string root_frame_;
+  std::string tip_frame_;
+
+  // WHEN the last base sample arrived, as against last_base_state_time_,
+  // which is the stamp it carried. The two are far apart on purpose:
+  // base_motion_state fits a window and stamps the result at the window's
+  // CENTRE, so the fit has no group delay, and the node must then wait for the
+  // second half of the window before it can emit. A healthy 200 Hz feed
+  // therefore delivers samples stamped 60 to 70 ms in the past, which says
+  // nothing at all about whether the feed is alive. Staleness has to be judged
+  // on arrival, so it gets its own clock.
+  ros::Time last_base_receive_time_ = ros::Time(0);
+
   // Where the base's motion comes from.
   //
   //   Odometry     nav_msgs/Odometry on pid_base_state_topic, and the

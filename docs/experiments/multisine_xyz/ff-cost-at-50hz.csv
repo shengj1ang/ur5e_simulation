@@ -1,0 +1,113 @@
+# What the simulation-only feedforward is worth at 50 Hz, 2026-12-22.
+#
+# THE QUESTION. Every base-motion torque feedforward in this package - the
+# inertial term, the rotation gate, the tool and tilt terms, the learned
+# correction - is implemented on CartesianVelocityControllerSim and claims a
+# PositionJointInterface. The arm this is going onto needs
+# CartesianVelocityController, which claims a VelocityJointInterface and has
+# none of that. So every run in every other table here, each reporting
+# "active: 100.0%", is measuring a plant feature that the rig does not have.
+# This table is what that is worth.
+#
+# THE ANSWER: 4.5 %, and the measurement cannot tell it from zero.
+#
+#   six-case mean, tip position RMS, valid runs
+#     ff on   n=3   4.445 mm   (4.678, 4.500, 4.159)
+#     ff off  n=4   4.645 mm   (4.676, 4.663, 4.563, 4.677)
+#     +0.200 mm, +4.5 %, pooled sd 0.172, t = 1.52 on 5 df - not significant.
+#
+# Per case the largest single move is the quiet one, zero, at +0.419 mm, and
+# translation actually went the other way, -0.148 mm. Nothing here separates.
+#
+# WHY IT IS SO SMALL, which matters more than the number. On these gains the
+# feedforward has little left to do: K_p is 3, K_d is 0, and N_p and N_d are
+# already cancelling the base's motion kinematically, upstream, in the PID
+# node - which is where the disturbance rejection actually lives and which
+# survives onto the rig intact. A torque feedforward recomputed once per 20 ms
+# cannot add much on top of that. It is not that the term is bad; it is that
+# at 50 Hz with the base motion already fed forward, it is redundant.
+#
+# WHAT THIS DOES NOT MEASURE. Both arms here run the gazebo_ros_control joint
+# PID loop, which is soft - the arm hangs about 29 mm below the commanded
+# position at the init pose, and the feedforward exists to correct exactly
+# that. A real UR5e's joint loop is in the control cabinet and does not sag, so
+# on the rig there is no deflection to correct in the first place; the
+# controller says so itself when the gains are absent: "no joint stiffness
+# found, so no model feedforward. That is correct when the joints are
+# positioned kinematically - there is no deflection to compensate."
+#
+# Running with joint_pid_gains:=false would model that, and would be the
+# stronger experiment, but the controller then stops publishing the
+# diagnostics topic that verify_six_dof_feedforward.py asserts on
+# (AssertionError: ('zero', [0, 1200, 300])), so the harness cannot score it.
+# The archived direction, from pid_params_6dof_ff.yaml, is that the stiff
+# servo is the better plant anyway: 5.96 mm on direct position against
+# 14.29 mm on the torque-limited loop.
+#
+# GATING. verify_six_dof_feedforward.py only applies its "zero case moved"
+# check in six_dof mode, so the off runs are ungated by the harness and the
+# comparison would be biased in their favour. The same criterion - base angular
+# rate RMS over 10.0 mrad/s on the zero case - was therefore applied to both
+# sides by hand, which rejected ff_off r3 and r6 at 46.4 and 46.7 mrad/s. Both
+# are in the table with valid=false and their rate recorded. Two of six off
+# runs starting disturbed against none of three on runs is not a finding at
+# these counts; it is noted so the next person sees it.
+#
+# Gains, loop rate and feedforward are pid_params_realrig.yaml's: 50 Hz,
+# K_p 3/1.5, K_d 0, N_p 1.0 and N_d 0.060 on the translation rows, fitted base
+# acceleration. mode is run_six_dof_feedforward.sh's second argument.
+run,mode,case,xyz_rms_mm,orientation_rms_mrad,base_excursion_mrad,zero_base_rate_mrad_s,valid,notes
+ff_on_r1,six_dof,zero,2.271,4.266,0.865,0.251,true,
+ff_on_r1,six_dof,translation,4.481,8.865,5.056,0.251,true,
+ff_on_r1,six_dof,roll,3.999,7.328,13.609,0.251,true,
+ff_on_r1,six_dof,pitch,4.770,7.919,9.643,0.251,true,
+ff_on_r1,six_dof,yaw,5.106,10.049,14.554,0.251,true,
+ff_on_r1,six_dof,mixed,7.439,14.015,18.387,0.251,true,
+ff_on_r2,six_dof,zero,2.514,4.681,1.218,3.044,true,
+ff_on_r2,six_dof,translation,4.431,8.726,3.639,3.044,true,
+ff_on_r2,six_dof,roll,3.788,7.076,14.158,3.044,true,
+ff_on_r2,six_dof,pitch,4.750,7.914,9.853,3.044,true,
+ff_on_r2,six_dof,yaw,4.707,9.393,15.723,3.044,true,
+ff_on_r2,six_dof,mixed,6.807,13.050,18.594,3.044,true,
+ff_on_r3,six_dof,zero,1.757,3.239,0.849,0.681,true,
+ff_on_r3,six_dof,translation,3.478,6.828,4.193,0.681,true,
+ff_on_r3,six_dof,roll,3.568,6.657,13.837,0.681,true,
+ff_on_r3,six_dof,pitch,4.789,8.105,9.250,0.681,true,
+ff_on_r3,six_dof,yaw,4.544,9.128,14.565,0.681,true,
+ff_on_r3,six_dof,mixed,6.815,13.222,19.020,0.681,true,
+ff_off_r1,off,zero,2.308,4.431,1.086,5.017,true,
+ff_off_r1,off,translation,5.850,12.183,11.375,5.017,true,
+ff_off_r1,off,roll,3.721,6.928,14.057,5.017,true,
+ff_off_r1,off,pitch,4.649,7.706,9.509,5.017,true,
+ff_off_r1,off,yaw,4.644,9.372,15.857,5.017,true,
+ff_off_r1,off,mixed,6.886,13.016,19.001,5.017,true,
+ff_off_r2,off,zero,2.861,5.241,1.239,6.173,true,
+ff_off_r2,off,translation,3.557,7.261,9.284,6.173,true,
+ff_off_r2,off,roll,4.092,7.262,12.844,6.173,true,
+ff_off_r2,off,pitch,4.896,7.969,9.568,6.173,true,
+ff_off_r2,off,yaw,5.184,10.204,15.139,6.173,true,
+ff_off_r2,off,mixed,7.386,13.993,20.381,6.173,true,
+ff_off_r3,off,zero,5.379,11.283,6.890,46.388,false,zero case started disturbed: base angular rate 46.388 mrad/s against the 10.0 gate
+ff_off_r3,off,translation,3.633,6.846,4.230,46.388,false,zero case started disturbed: base angular rate 46.388 mrad/s against the 10.0 gate
+ff_off_r3,off,roll,4.326,7.749,13.765,46.388,false,zero case started disturbed: base angular rate 46.388 mrad/s against the 10.0 gate
+ff_off_r3,off,pitch,5.306,8.861,9.015,46.388,false,zero case started disturbed: base angular rate 46.388 mrad/s against the 10.0 gate
+ff_off_r3,off,yaw,5.025,9.718,14.505,46.388,false,zero case started disturbed: base angular rate 46.388 mrad/s against the 10.0 gate
+ff_off_r3,off,mixed,7.300,13.784,17.935,46.388,false,zero case started disturbed: base angular rate 46.388 mrad/s against the 10.0 gate
+ff_off_r4,off,zero,2.440,4.270,0.837,0.312,true,
+ff_off_r4,off,translation,3.145,6.135,4.459,0.312,true,
+ff_off_r4,off,roll,4.139,7.271,13.029,0.312,true,
+ff_off_r4,off,pitch,4.913,7.926,9.858,0.312,true,
+ff_off_r4,off,yaw,5.134,10.002,16.342,0.312,true,
+ff_off_r4,off,mixed,7.609,14.187,18.942,0.312,true,
+ff_off_r5,off,zero,2.791,5.050,1.046,2.914,true,
+ff_off_r5,off,translation,3.376,6.556,4.045,2.914,true,
+ff_off_r5,off,roll,4.114,7.354,12.659,2.914,true,
+ff_off_r5,off,pitch,4.958,8.030,10.025,2.914,true,
+ff_off_r5,off,yaw,5.188,10.112,16.255,2.914,true,
+ff_off_r5,off,mixed,7.634,14.242,18.896,2.914,true,
+ff_off_r6,off,zero,5.246,11.114,4.286,46.664,false,zero case started disturbed: base angular rate 46.664 mrad/s against the 10.0 gate
+ff_off_r6,off,translation,4.596,8.977,6.021,46.664,false,zero case started disturbed: base angular rate 46.664 mrad/s against the 10.0 gate
+ff_off_r6,off,roll,3.881,6.997,13.191,46.664,false,zero case started disturbed: base angular rate 46.664 mrad/s against the 10.0 gate
+ff_off_r6,off,pitch,5.052,8.366,9.244,46.664,false,zero case started disturbed: base angular rate 46.664 mrad/s against the 10.0 gate
+ff_off_r6,off,yaw,4.814,9.421,14.821,46.664,false,zero case started disturbed: base angular rate 46.664 mrad/s against the 10.0 gate
+ff_off_r6,off,mixed,7.137,13.444,18.926,46.664,false,zero case started disturbed: base angular rate 46.664 mrad/s against the 10.0 gate

@@ -12,7 +12,24 @@ hardware_interface:
     - wrist_3_joint
 
 sim_cartesian_velocity_controller:
+  # THE REAL-HARDWARE INSTANTIATION. It claims a VelocityJointInterface, so
+  # this is the block that matters once the arm is a UR5e and not a Gazebo
+  # model. Note what it does NOT have: every base-motion feedforward in this
+  # package - inertia_feedforward, base_feedforward_mode, the rotation gate,
+  # the learned correction - is implemented on the simulated instantiation
+  # below and vanishes here. What survives is the PID node's own K/N terms,
+  # which is the whole of the disturbance rejection on hardware.
   type: cartesian_controller/CartesianVelocityController
+  # Where the joint velocity comes from: differentiated or hardware.
+  #
+  # hardware here, and differentiated below, and the difference is not a
+  # preference. Under Gazebo the reported velocity is unusable - for a
+  # kinematically positioned joint it is unrelated to the joint's motion, three
+  # orders of magnitude out on a measured sweep, see readJointStates(). A real
+  # UR5e reports RTDE's actual_qd, which is measured; differentiating the
+  # position instead throws that away and pays a filter's phase lag and the
+  # encoder's quantisation for the privilege.
+  velocity_source: hardware
   publish_rate: 125
   root_name: base_link
   tip_name: ee_link

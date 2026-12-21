@@ -93,6 +93,21 @@ protected:
   KDL::JntArray q_prev_;              // position at the previous cycle
   bool have_q_prev_ = false;          // false until the first cycle is in
   double velocity_filter_cutoff_ = 0.0;  // Hz; <=0 means no filtering
+
+  /** Where joint_msr_.qdot comes from. See readJointStates().
+   *
+   *   Differentiated  the position, backward differenced and low passed.
+   *                   Correct under Gazebo and the only option this had: the
+   *                   velocity gazebo_ros_control reports for a kinematically
+   *                   positioned joint is unrelated to the joint's motion.
+   *   Hardware        the velocity the interface reports. On a real UR5e that
+   *                   is RTDE's actual_qd, which is measured rather than
+   *                   reconstructed, so differentiating the position instead
+   *                   throws away a good signal and pays a filter's phase and
+   *                   the encoder's quantisation for the privilege.
+   */
+  enum class VelocitySource { Differentiated, Hardware };
+  VelocitySource velocity_source_ = VelocitySource::Differentiated;
 };
 
 template <typename JI>
@@ -200,6 +215,20 @@ bool KinematicChainControllerBase<JI>::init(JI *robot, ros::NodeHandle &n)
   // wants to be lower. 0 or less turns the filter off.
   nh_.param("velocity_filter_cutoff", velocity_filter_cutoff_, 30.0);
 
+  // differentiated (the default, and what this always did) or hardware.
+  std::string velocity_source;
+  nh_.param<std::string>("velocity_source", velocity_source, "differentiated");
+  if (velocity_source == "differentiated")
+    velocity_source_ = VelocitySource::Differentiated;
+  else if (velocity_source == "hardware")
+    velocity_source_ = VelocitySource::Hardware;
+  else
+  {
+    ROS_ERROR("velocity_source must be differentiated or hardware, got '%s'; "
+              "falling back to differentiated", velocity_source.c_str());
+    velocity_source_ = VelocitySource::Differentiated;
+  }
+
   ROS_INFO("tip_name:  %s",tip_name.c_str());
   ROS_INFO("root_name: %s",root_name.c_str());
   ROS_INFO("Number of segments: %d", kdl_chain_.getNrOfSegments());
@@ -294,8 +323,11 @@ bool KinematicChainControllerBase<JI>::init(JI *robot, ros::NodeHandle &n)
   ROS_INFO_STREAM("kdl_chain.getNrOfJoints: " << kdl_chain_.getNrOfJoints());
 
   ROS_INFO("Finished Kinematic Base init");
-  ROS_INFO("Joint velocity is differentiated from position, low pass at %.1f Hz",
-           velocity_filter_cutoff_);
+  if (velocity_source_ == VelocitySource::Hardware)
+    ROS_INFO("Joint velocity is taken from the hardware interface");
+  else
+    ROS_INFO("Joint velocity is differentiated from position, low pass at %.1f Hz",
+             velocity_filter_cutoff_);
 
   return true;
 }
@@ -305,6 +337,19 @@ void KinematicChainControllerBase<JI>::readJointStates(const ros::Duration& peri
 {
   for (std::size_t i = 0; i < joint_handles_.size(); i++)
     joint_msr_.q(i) = joint_handles_[i].getPosition();
+
+  if (velocity_source_ == VelocitySource::Hardware)
+  {
+    for (std::size_t i = 0; i < joint_handles_.size(); i++)
+    {
+      joint_msr_.qdot(i) = joint_handles_[i].getVelocity();
+      // Keep the position history current anyway, so switching back mid-run
+      // does not differentiate across the gap.
+      q_prev_(i) = joint_msr_.q(i);
+    }
+    have_q_prev_ = true;
+    return;
+  }
 
   if (!have_q_prev_)
   {

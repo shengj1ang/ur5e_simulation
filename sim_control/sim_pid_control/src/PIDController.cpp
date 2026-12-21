@@ -62,6 +62,12 @@ PIDController::PIDController(ros::NodeHandle &n,
               "got '%s'; falling back to measured", omega_lever.c_str());
     omega_lever_ = OmegaLever::Measured;
   }
+  // The frames. Defaults are the simulated robot's, so nothing changes here.
+  nh_.param<std::string>("root_frame", root_frame_, "base_link");
+  nh_.param<std::string>("tip_frame", tip_frame_, "ee_link");
+  ROS_INFO("pid_controller: regulating %s relative to %s",
+           tip_frame_.c_str(), root_frame_.c_str());
+
   commanded_omega_.setZero();
   commanded_omega_time_ = ros::Time(0);
   if (omega_lever_ == OmegaLever::Commanded)
@@ -203,7 +209,7 @@ PIDController::PIDController(ros::NodeHandle &n,
     // ROS_INFO("ur5e_mode is: %d", ur5e_mode_);
     try
     {
-      tf_listener.lookupTransform("base_link", "ee_link", ros::Time(0), transform);
+      tf_listener.lookupTransform(root_frame_, tip_frame_, ros::Time(0), transform);
       equilibrium_position_ << transform.getOrigin().getX(), transform.getOrigin().getY(), transform.getOrigin().getZ();
       tf::matrixTFToEigen(transform.getBasis(), rotation_from_to);
       equilibrium_orientation_ = Quaterniond(rotation_repair * rotation_from_to);
@@ -214,9 +220,9 @@ PIDController::PIDController(ros::NodeHandle &n,
     {
       flag = true;
       ROS_WARN_STREAM_THROTTLE(1, "Waiting for TF from: "
-                                      << "base_link"
+                                      << root_frame_
                                       << " to: "
-                                      << "ee_link");
+                                      << tip_frame_);
       sleep(1);
     }
   }
@@ -348,6 +354,7 @@ void PIDController::base_state_callback(const nav_msgs::OdometryConstPtr msg)
     model_affect_ee_acc_ = (model_affect_ee_twist_ - last_model_effect_ee_twist_) / time_diff;
   }
   last_base_state_time_ = stamp;
+  last_base_receive_time_ = ros::Time::now();
   last_model_effect_ee_twist_ = model_affect_ee_twist_;
 
   publish_base_feedforward();
@@ -431,6 +438,7 @@ void PIDController::base_motion_callback(const sim_bringup::BaseMotionStateConst
   }
 
   last_base_state_time_ = stamp;
+  last_base_receive_time_ = ros::Time::now();
   last_model_effect_ee_twist_ = model_affect_ee_twist_;
 
   publish_base_feedforward();
@@ -624,6 +632,45 @@ void PIDController::compute_pid(double dt)
 {
   Vector6d error;
 
+  // A STALE BASE SAMPLE MUST NOT KEEP BEING FED FORWARD.
+  //
+  // model_affect_ee_twist_ and model_affect_ee_acc_ are whatever the last base
+  // message left behind. The acceleration was already dropped across a gap, in
+  // the callback, but the twist never was: if the feed stops, N_p goes on
+  // multiplying the last twist the base had, which is a standing velocity
+  // command the feedback has to fight and which does not decay. On the rig
+  // that is the gantry's encoder stream dropping out and the arm walking off
+  // at whatever the carriage was doing at the time.
+  //
+  // Gated here rather than in the callback because that is where the staleness
+  // becomes visible: a callback that is not firing cannot notice.
+  //
+  // Measured on ARRIVAL, not on the stamp. The stamp is the centre of
+  // base_motion_state's fitting window and so runs 60 to 70 ms behind wall
+  // clock even on a perfect 200 Hz feed - gating on it fires continuously and
+  // costs about 8 % of the tip RMS, which is how this was found. Arrival time
+  // is what answers the actual question, "has the feed stopped".
+  //
+  // Normal operation is unaffected and archived results reproduce exactly - at
+  // any live feed rate the arrival age is a small fraction of max_input_gap_,
+  // and before the first message both vectors are zero anyway.
+  bool base_fresh = false;
+  if (!last_base_receive_time_.isZero())
+  {
+    const double age = (ros::Time::now() - last_base_receive_time_).toSec();
+    // A negative age is a clock that went backwards, not a stall.
+    base_fresh = (age < 0.0) || (age <= max_input_gap_);
+    if (!base_fresh)
+    {
+      ROS_WARN_THROTTLE(1.0, "pid_controller: nothing on the base topic for %.3f s "
+                             "(max_input_gap %.3f s); dropping the N_p/N_d "
+                             "feedforward until it comes back",
+                        age, max_input_gap_);
+    }
+  }
+  const Vector6d ff_twist = base_fresh ? model_affect_ee_twist_ : Vector6d::Zero();
+  const Vector6d ff_acc = base_fresh ? model_affect_ee_acc_ : Vector6d::Zero();
+
   // The twist the damping term acts on. In base_link it is just what the
   // Cartesian controller measured; in world it is that plus the base's own
   // motion carried to the end effector, rotated back into base_link because
@@ -669,12 +716,12 @@ void PIDController::compute_pid(double dt)
     error.bottomRows(3) = rotation_base_world.transpose() *
         (err_world_orient.axis() * err_world_orient.angle());
 
-    // Damp the world velocity, not the base_link one. model_affect_ee_twist_ is
-    // the base's motion carried to the end effector, in world.
+    // Damp the world velocity, not the base_link one. ff_twist is the base's
+    // motion carried to the end effector, in world, zeroed if it is stale.
     damped_twist.topRows(3) += rotation_base_world.transpose() *
-        model_affect_ee_twist_.topRows(3);
+        ff_twist.topRows(3);
     damped_twist.bottomRows(3) += rotation_base_world.transpose() *
-        model_affect_ee_twist_.bottomRows(3);
+        ff_twist.bottomRows(3);
   }
   else
   {
@@ -767,7 +814,7 @@ void PIDController::compute_pid(double dt)
   {
     if (dynamics_usable())
     {
-      const Vector6d a_ff = -model_affect_ee_acc_;
+      const Vector6d a_ff = -ff_acc;
       model_feedforward_twist = A_inertia_ * (op_inertia_ * a_ff) +
                                 A_coriolis_ * op_coriolis_ +
                                 A_gravity_ * op_gravity_;
@@ -789,7 +836,7 @@ void PIDController::compute_pid(double dt)
   // is no longer invisible. They are left in the law - zero them in the
   // parameter file to see the feedback on its own - but they are redundant
   // there, and K_d now carries part of the same signal through damped_twist.
-  arm_desired_twist_final_ = -K_p_ * error - K_i_ * error_integral_ - K_d_ * damped_twist - N_p_ * model_affect_ee_twist_ - N_d_ * model_affect_ee_acc_ + model_feedforward_twist;
+  arm_desired_twist_final_ = -K_p_ * error - K_i_ * error_integral_ - K_d_ * damped_twist - N_p_ * ff_twist - N_d_ * ff_acc + model_feedforward_twist;
 
   last_error_ = error;
   last_arm_desired_twist_final_ = arm_desired_twist_final_;
@@ -889,12 +936,12 @@ void PIDController::wait_for_transformations()
   //     sleep(1);
   // }
 
-  while (!get_rotation_matrix(rotation_base_, listener, "base_link", "base_link"))
+  while (!get_rotation_matrix(rotation_base_, listener, root_frame_, root_frame_))
   {
     sleep(1);
   }
 
-  while (!get_rotation_matrix(rot_matrix, listener, "base_link", "ee_link"))
+  while (!get_rotation_matrix(rot_matrix, listener, root_frame_, tip_frame_))
   {
     sleep(1);
   }

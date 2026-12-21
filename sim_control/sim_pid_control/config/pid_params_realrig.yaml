@@ -206,3 +206,72 @@ N_d: [0.060, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0]
+
+# ---------------------------------------------------------------------------
+# The frames this node regulates in.
+#
+# Left at the simulated robot's defaults, because this profile is also what the
+# 50 Hz measurements above were taken with and they run against the Gazebo
+# model. ON THE RIG, UNCOMMENT THE SECOND PAIR. ur_robot_driver publishes no
+# ee_link at all - modern ur_description dropped it and tool0 is the
+# convention - so the node will sit in "Waiting for TF from: base_link to:
+# ee_link" forever and never start. The matching root_name/tip_name on the
+# controller, in sim_vel_controller.yaml, have to move with them.
+root_frame: base_link
+tip_frame: ee_link
+# root_frame: base
+# tip_frame: tool0
+#
+# Two cautions about moving tip_frame, neither of them resolved here:
+#
+#   - ee_link and tool0 differ by a fixed rotation, so the equilibrium
+#     orientation and every orientation error change meaning with them. The
+#     node also pre-multiplies the initial orientation by a hard-coded 180
+#     degree turn about z (rotation_repair in the constructor), which fixes up
+#     a convention mismatch nobody has written down. Check the orientation
+#     error is near zero at startup before trusting a single reading.
+#   - K_p's rotational rows act in whatever frame the tip is. They were tuned
+#     for ee_link.
+#
+# ---------------------------------------------------------------------------
+# WHAT THE SIMULATION STILL FLATTERS, and how to take it away
+#
+# These are not set here - they are bringup and controller-namespace settings,
+# which pid_controller.launch loads after this file and which this file
+# therefore cannot reach. To see what the rig will actually do:
+#
+#   roslaunch sim_bringup with_moveit_new.launch six_dof_gantry:=true \
+#       joint_pid_gains:=false
+#   roslaunch sim_pid_control pid_controller.launch base_feedforward_mode:=off \
+#       PID_OVERRIDES_FILE:=<this file>
+#
+#   base_feedforward_mode:=off
+#     Every base-motion torque feedforward in this package - the inertial term,
+#     the rotation gate, the tool and tilt terms, the learned correction - is
+#     implemented on CartesianVelocityControllerSim. The real
+#     CartesianVelocityController has none of it, so on the rig this is off
+#     whether or not it is asked for. Measured cost at 50 Hz: see the companion
+#     CSV, ff-cost-at-50hz.csv.
+#
+#   joint_pid_gains:=false
+#     Drops the gazebo_ros_control joint PID loop for the kinematic servo. The
+#     Gazebo loop is soft - the arm hangs ~29 mm below the commanded position
+#     at the init pose - and a real UR5e's joint loop lives in the control
+#     cabinet and does not sag like that, so the kinematic servo is the closer
+#     model. The archived comparison in pid_params_6dof_ff.yaml has the
+#     direction: 5.96 mm on the direct-position servo against 14.29 mm on the
+#     torque-limited one. Note that the controller then prints "no joint
+#     stiffness found, so no model feedforward" and stops publishing its
+#     diagnostics topic, which the verifier needs - so this flag and
+#     verify_six_dof_feedforward.py do not currently go together.
+#
+# Two things the simulation flatters that no flag fixes:
+#   - The base pose is Gazebo's p3d ground truth: no noise, no quantisation,
+#     no dropouts. The gantry's encoders are none of those things.
+#   - The URDF carries d4 = 0.127 where a UR5e is 0.1333, and d5/d6 = 0.100
+#     against 0.0997/0.0996, which is 6.31 mm of tool position error at the
+#     init pose - larger than the RMS being measured. It does not matter on
+#     the rig, which uses ur_description plus the arm's own
+#     ur_calibration output, but it does mean the simulation is not measuring
+#     the same geometry. Fixing it moves the plant and every archived number
+#     with it, so it has not been touched.
