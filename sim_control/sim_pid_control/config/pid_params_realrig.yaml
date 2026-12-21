@@ -6,14 +6,59 @@
 #   roslaunch sim_pid_control pid_controller.launch \
 #       PID_OVERRIDES_FILE:=$(rospack find sim_pid_control)/config/pid_params_realrig.yaml
 #
-# NOTHING IN HERE IS TUNED. The gains are pid_params.yaml's, measured on a
-# 250 Hz loop against a 50 Hz base pose, and they are carried over unchanged
-# because a gain this file invented would be a guess wearing a measurement's
-# clothes. What this file does change is the handful of numbers that are wrong
-# by construction once the rates move - the ones whose units are seconds or
-# samples rather than gain - plus the input the feedforward reads. Retuning is
-# a measurement, and it has to be made on the rig.
+# NO GAIN IN HERE WAS INVENTED. K_p, K_d, N_p and the omega lever are
+# pid_params_6dof_ff.yaml's, carried over so that this profile configures the
+# loop its one measured number was measured in; N_d is measured, on this
+# harness, and the data is in the repository. Everything else is a number that
+# is wrong by construction once the rates move - the ones whose unit is seconds
+# or samples rather than gain - plus the input the feedforward reads. Any
+# further retuning is a measurement, and it has to be made on the rig.
 #
+# ---------------------------------------------------------------------------
+# The gains, carried over from pid_params_6dof_ff.yaml on purpose
+#
+# THIS FILE IS SELF-CONTAINED, and it has to be. It loads on top of
+# pid_params.yaml, whose gains are K_p 12, K_d 0.35 and N_p 0.97 on all six
+# rows, and those are known not to work on a compliant base: the rotational N_p
+# rows feed the pivot the arm's own reaction torque rotates, which is the loop
+# pid_params_6dof_ff.yaml exists to cut. Its own note records the default
+# profile putting four cases at 40.04 mm with the base swinging 57 mrad.
+#
+# Measured here, before these keys were added and with only the rate and source
+# keys below set, this profile ran the six_dof `zero` and `translation` cases
+# at 61.312 and 57.344 mm with the joint velocity capped on 641 and 627 of 750
+# samples and the base thrown to 120 mrad. So an N_d measured in the 6dof_ff
+# loop sitting on top of pid_params.yaml's gains is not the configuration it
+# was measured in, and a profile that only changes rates inherits a plant that
+# cannot hold the tool at all.
+#
+# These five keys are pid_params_6dof_ff.yaml's, unchanged, including the
+# omega lever. See that file for the measurements behind each of them; nothing
+# here re-derives them.
+K_p: [3, 0, 0, 0, 0, 0,
+      0, 3, 0, 0, 0, 0,
+      0, 0, 3, 0, 0, 0,
+      0, 0, 0, 1.5, 0, 0,
+      0, 0, 0, 0, 1.5, 0,
+      0, 0, 0, 0, 0, 1.5]
+K_d: [0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0]
+# Translation rows only. The rotational rows feed the compliant pivot and were
+# the larger half of the instability.
+N_p: [1.0, 0, 0, 0, 0, 0,
+      0, 1.0, 0, 0, 0, 0,
+      0, 0, 1.0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0]
+# measured, none or commanded. none takes the omega x lever term out, which is
+# what cuts the reaction-torque loop through the compliant pivot.
+pid_feedforward_omega_lever: none
+
 # ---------------------------------------------------------------------------
 # Loop rate
 #
@@ -93,11 +138,71 @@ max_input_gap: 0.06
 # configuration that looks like it is working and is not.
 #
 # ---------------------------------------------------------------------------
-# Also not set here, and deliberately
+# N_d, the one number here that IS measured - and it is rate dependent
 #
-# N_d multiplies the feedforward acceleration, and with the fitted input above
-# it is finally reading a number worth multiplying - pid_params.yaml's values
-# were divided down to survive a 20x inflated estimate, and pid_params_6dof_ff
-# zeroes it outright because it was "the term that reads a differentiated base
-# twist". It is no longer that term. Whether it is now worth turning up is a
-# measurement on the rig, and this file does not guess at it.
+# N_d multiplies the feedforward acceleration to make a velocity, so its unit
+# is seconds: it is a lead time, and what it buys is anticipation against the
+# lag between the disturbance happening and the command answering it.
+# pid_params.yaml's values were divided down to survive an estimate inflated
+# 20x, and pid_params_6dof_ff.yaml zeroes it outright because it was "the term
+# that reads a differentiated base twist". With the fitted acceleration above
+# it is no longer that term, so that reason has expired and it was measured.
+#
+# IT HAS TO BE MEASURED AT THE LOOP RATE IT WILL RUN AT. The lag N_d covers is
+# the fit's group delay plus the loop's own period, and both optima found land
+# on that sum:
+#
+#   loop     fit delay + period     best N_d measured
+#   250 Hz   0.035 + 0.004 = 0.039        0.035
+#    50 Hz   0.035 + 0.020 = 0.055        0.060
+#
+# The sweeps were run after that sum was written down, not before, which is the
+# reason to read N_d as a lead time rather than as a tuned peak. It also means
+# this number moves with window_seconds: shorten the fit and this shortens
+# with it.
+#
+# WHAT IT IS WORTH, on the `translation` case - the one that commands a linear
+# base disturbance, and so the only one these translation rows can act on. Tip
+# position RMS, mm, six_dof mode, fitted acceleration:
+#
+#   50 Hz, THIS PROFILE          n   mean    sd    range
+#     N_d = 0                    5   6.643  0.787  5.625 - 7.615
+#     N_d = 0.060                5   5.186  0.880  4.238 - 6.587
+#     -1.46 mm, -21.9 %, t = 2.76 on 8 df. The ranges overlap: the worst
+#     0.060 run, 6.587, sits inside the spread of the 0 runs. Real, modest,
+#     and not something to quote to three figures.
+#
+#   250 Hz, pid_params_6dof_ff.yaml gains, for contrast
+#     N_d = 0                    4   6.245  0.140  6.106 - 6.413
+#     N_d = 0.035                3   3.260  0.511  2.959 - 3.850
+#     -2.99 mm, -47.8 %, t = 11.5 on 5 df, no overlap at all.
+#
+# So slowing the loop from 250 Hz to 50 Hz costs more than half of what the
+# term is worth, and most of what makes it certain. That is the honest shape of
+# it: a feedforward whose command only updates every 20 ms cannot cancel much
+# of a disturbance that lives at a few Hz, however well the acceleration is
+# estimated. If the rig can run the loop faster than 50 Hz, this term is a
+# reason to.
+#
+# DO NOT CARRY THE 48 % ACROSS. It was measured at 250 Hz, and 0.035 at 50 Hz
+# measured 6.577 against 6.823 at zero - no effect at all, which is what a lead
+# that is now too short by a control period should do.
+#
+# The quiet case pays nothing either way: `zero` measured 2.155 mm mean over
+# five runs at N_d = 0 and 2.226 mm over five at 0.060, inside the scatter.
+#
+# Full sweep, both rates, every trial including the ones the harness's own
+# integrity gate rejected and why:
+#   ../../../docs/experiments/multisine_xyz/nd-sweep-fitted-acceleration.csv
+#
+# The rotational rows stay zero, as N_p's do above and for the same reason:
+# they feed the compliant pivot, which is what made the feedforward unstable
+# there. The rotation-only cases accordingly barely moved across the 250 Hz
+# sweep, and its six-case mean of 4.693 -> 4.100 mm is that dilution, not a
+# result. Quote the translation case.
+N_d: [0.060, 0, 0, 0, 0, 0,
+      0, 0.060, 0, 0, 0, 0,
+      0, 0, 0.060, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0]

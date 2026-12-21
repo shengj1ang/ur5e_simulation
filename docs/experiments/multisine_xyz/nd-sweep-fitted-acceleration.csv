@@ -1,0 +1,125 @@
+# N_d against the fitted base acceleration, 2026-12-22.
+#
+# N_d multiplies the feedforward acceleration to make a velocity, so its unit
+# is seconds - a lead time against the lag between a disturbance happening and
+# the command answering it. Every row is one trial of
+# verify_six_dof_feedforward.py in six_dof mode, with N_d's three translation
+# rows set to n_d_s and its rotational rows left at zero.
+#
+# THE OPTIMUM IS RATE DEPENDENT, which is the point of the loop_hz column. The
+# lag is the fit's group delay (0.035 s at base_motion_state's 15-sample,
+# 200 Hz window) plus the loop's own period, and both optima land on that sum:
+# 0.039 predicted and 0.035 measured at 250 Hz, 0.055 predicted and 0.060
+# measured at 50 Hz. Pooling the two rates would hide that, so do not.
+#
+#   translation case, tip position RMS, valid rows only
+#     250 Hz  n_d 0      n=4  6.245 mm  sd 0.140
+#             n_d 0.035  n=3  3.260 mm  sd 0.511   -47.8 %  t=11.5  no overlap
+#      50 Hz  n_d 0      n=5  6.643 mm  sd 0.787
+#             n_d 0.060  n=5  5.186 mm  sd 0.880   -21.9 %  t=2.76  overlapping
+#
+# gains        6dof_ff     K_p 3/1.5, K_d 0, N_p 1.0 on the translation rows,
+#                          omega lever none - pid_params_6dof_ff.yaml's set,
+#                          which pid_params_realrig.yaml now carries itself.
+#              pid_params  K_p 12, K_d 0.35, N_p 0.97 on all six rows. Present
+#                          in one row only, as the negative result that forced
+#                          the profile to stop inheriting them.
+#
+# source       fitted      the PID node takes the acceleration from
+#                          /gantry/base_motion_state and transports it to the
+#                          end effector in closed form.
+#              differenced the Odometry path, which differences the transported
+#                          twist in its callback. At n_d 0 the acceleration is
+#                          unused, so those rows are valid n_d = 0
+#                          measurements of the same loop and are pooled in.
+#
+# valid=false  rejected by the harness's own integrity gate, or run with gains
+#              that could not hold the tool. Excluded from every figure above.
+#              Two paired runs are missing entirely because their bringup died
+#              (c50_r1 at n_d 0, "timeout exceeded while waiting for message on
+#              topic /joint_states"); nothing was substituted for them.
+#
+# The rotation-only cases barely move, by construction: only the translation
+# rows of N_d are nonzero and those cases command no translation. The 250 Hz
+# six-case mean, 4.693 -> 4.100 mm, is that dilution and not a result.
+run,loop_hz,gains,n_d_s,source,case,xyz_rms_mm,orientation_rms_mrad,base_excursion_mrad,max_tilt_mrad,valid,notes
+sweep250,250,6dof_ff,0.000,fitted,zero,1.681,2.785,0.854,9.345,true,
+sweep250,250,6dof_ff,0.000,fitted,translation,6.106,12.410,10.423,9.329,true,
+sweep250,250,6dof_ff,0.000,fitted,roll,3.881,7.101,13.025,8.461,true,
+sweep250,250,6dof_ff,0.000,fitted,pitch,4.875,8.360,8.909,8.726,true,
+sweep250,250,6dof_ff,0.000,fitted,yaw,4.591,9.185,15.540,2.078,true,
+sweep250,250,6dof_ff,0.000,fitted,mixed,7.026,12.881,17.470,11.584,true,
+sweep250,250,6dof_ff,0.020,fitted,zero,2.163,4.074,1.277,1.464,true,
+sweep250,250,6dof_ff,0.020,fitted,translation,3.831,7.691,6.053,4.704,true,
+sweep250,250,6dof_ff,0.020,fitted,roll,3.292,6.148,13.257,8.658,true,
+sweep250,250,6dof_ff,0.020,fitted,pitch,4.583,7.889,9.123,8.756,true,
+sweep250,250,6dof_ff,0.020,fitted,yaw,4.276,8.785,14.995,1.966,true,
+sweep250,250,6dof_ff,0.020,fitted,mixed,6.456,12.324,18.245,12.497,true,
+sweep250,250,6dof_ff,0.035,fitted,zero,2.174,3.930,0.828,15.561,true,
+sweep250,250,6dof_ff,0.035,fitted,translation,2.971,5.787,6.749,3.831,true,
+sweep250,250,6dof_ff,0.035,fitted,roll,3.671,6.803,13.540,8.694,true,
+sweep250,250,6dof_ff,0.035,fitted,pitch,4.630,7.922,8.927,8.838,true,
+sweep250,250,6dof_ff,0.035,fitted,yaw,4.580,9.224,14.898,1.482,true,
+sweep250,250,6dof_ff,0.035,fitted,mixed,6.710,12.983,19.550,12.317,true,
+sweep250,250,6dof_ff,0.060,fitted,zero,2.171,3.925,0.828,18.723,true,
+sweep250,250,6dof_ff,0.060,fitted,translation,3.636,7.501,7.606,4.207,true,
+sweep250,250,6dof_ff,0.060,fitted,roll,3.685,6.732,13.501,8.635,true,
+sweep250,250,6dof_ff,0.060,fitted,pitch,4.489,7.585,8.709,8.560,true,
+sweep250,250,6dof_ff,0.060,fitted,yaw,4.642,9.298,15.732,1.503,true,
+sweep250,250,6dof_ff,0.060,fitted,mixed,6.425,12.361,18.732,11.092,true,
+sweep250,250,6dof_ff,0.100,fitted,zero,2.082,3.812,0.829,19.835,true,
+sweep250,250,6dof_ff,0.100,fitted,translation,4.081,7.028,4.956,2.761,true,
+sweep250,250,6dof_ff,0.100,fitted,roll,3.608,6.670,13.594,9.317,true,
+sweep250,250,6dof_ff,0.100,fitted,pitch,4.424,7.421,8.838,8.820,true,
+sweep250,250,6dof_ff,0.100,fitted,yaw,4.641,9.272,15.738,1.622,true,
+sweep250,250,6dof_ff,0.100,fitted,mixed,6.620,11.698,19.407,11.485,true,
+c250_r1,250,6dof_ff,0.000,fitted,zero,5.206,11.167,6.187,17.122,false,harness integrity gate: zero case moved or produced dynamic torque
+c250_r1,250,6dof_ff,0.000,fitted,translation,4.441,7.939,3.521,2.488,false,harness integrity gate: zero case moved or produced dynamic torque
+c250_r1,250,6dof_ff,0.035,fitted,zero,1.751,3.119,0.826,12.146,true,
+c250_r1,250,6dof_ff,0.035,fitted,translation,3.850,7.681,4.716,2.685,true,
+c250_r2,250,6dof_ff,0.000,fitted,zero,2.567,4.511,0.825,16.082,true,
+c250_r2,250,6dof_ff,0.000,fitted,translation,6.157,12.352,10.181,8.587,true,
+c250_r2,250,6dof_ff,0.035,fitted,zero,2.099,3.556,0.888,8.271,true,
+c250_r2,250,6dof_ff,0.035,fitted,translation,2.959,5.683,4.219,2.213,true,
+guards_on,250,6dof_ff,0.000,differenced,zero,2.339,4.333,1.370,3.684,true,command_timeout 0.2, joint_limit_margin 0.05, elbow-up joint_min/joint_max
+guards_on,250,6dof_ff,0.000,differenced,translation,6.302,12.880,12.842,10.883,true,command_timeout 0.2, joint_limit_margin 0.05, elbow-up joint_min/joint_max
+guards_on,250,6dof_ff,0.000,differenced,roll,3.443,6.137,13.026,8.599,true,command_timeout 0.2, joint_limit_margin 0.05, elbow-up joint_min/joint_max
+guards_on,250,6dof_ff,0.000,differenced,pitch,4.367,7.428,10.355,9.069,true,command_timeout 0.2, joint_limit_margin 0.05, elbow-up joint_min/joint_max
+guards_on,250,6dof_ff,0.000,differenced,yaw,4.444,9.074,15.706,1.611,true,command_timeout 0.2, joint_limit_margin 0.05, elbow-up joint_min/joint_max
+guards_on,250,6dof_ff,0.000,differenced,mixed,7.331,13.659,18.131,14.315,true,command_timeout 0.2, joint_limit_margin 0.05, elbow-up joint_min/joint_max
+guards_off,250,6dof_ff,0.000,differenced,zero,2.846,5.400,1.123,3.667,true,command_timeout 0, joint_limit_margin 0, description joint limits
+guards_off,250,6dof_ff,0.000,differenced,translation,6.413,12.954,9.874,9.018,true,command_timeout 0, joint_limit_margin 0, description joint limits
+guards_off,250,6dof_ff,0.000,differenced,roll,3.339,6.127,13.213,8.586,true,command_timeout 0, joint_limit_margin 0, description joint limits
+guards_off,250,6dof_ff,0.000,differenced,pitch,4.603,7.921,8.956,8.688,true,command_timeout 0, joint_limit_margin 0, description joint limits
+guards_off,250,6dof_ff,0.000,differenced,yaw,4.286,8.795,15.025,2.045,true,command_timeout 0, joint_limit_margin 0, description joint limits
+guards_off,250,6dof_ff,0.000,differenced,mixed,6.486,11.826,19.427,12.824,true,command_timeout 0, joint_limit_margin 0, description joint limits
+sweep50,50,6dof_ff,0.000,fitted,zero,2.372,4.444,0.921,7.510,true,
+sweep50,50,6dof_ff,0.000,fitted,translation,6.823,12.986,9.873,8.800,true,
+sweep50,50,6dof_ff,0.035,fitted,zero,2.340,4.294,1.061,8.943,true,
+sweep50,50,6dof_ff,0.035,fitted,translation,6.577,13.426,10.048,9.591,true,
+sweep50,50,6dof_ff,0.060,fitted,zero,2.348,4.365,1.316,7.528,true,
+sweep50,50,6dof_ff,0.060,fitted,translation,4.238,8.522,5.898,5.096,true,
+sweep50,50,6dof_ff,0.100,fitted,zero,2.538,4.526,1.176,2.423,true,
+sweep50,50,6dof_ff,0.100,fitted,translation,5.397,10.182,8.200,8.310,true,
+realrig_smoke,50,6dof_ff,0.035,fitted,zero,2.911,5.131,0.929,10.028,true,
+realrig_smoke,50,6dof_ff,0.035,fitted,translation,6.289,12.566,9.323,8.781,true,
+c50_r1,50,6dof_ff,0.060,fitted,zero,2.552,4.564,1.048,14.601,true,
+c50_r1,50,6dof_ff,0.060,fitted,translation,6.587,13.648,10.660,8.915,true,
+c50_r2,50,6dof_ff,0.000,fitted,zero,2.357,4.410,1.047,11.183,true,
+c50_r2,50,6dof_ff,0.000,fitted,translation,7.051,13.399,9.956,9.556,true,
+c50_r2,50,6dof_ff,0.060,fitted,zero,2.877,4.882,0.859,21.701,true,
+c50_r2,50,6dof_ff,0.060,fitted,translation,4.700,9.120,5.424,4.342,true,
+c50_r3,50,6dof_ff,0.000,fitted,zero,2.176,3.749,0.839,17.389,true,
+c50_r3,50,6dof_ff,0.000,fitted,translation,7.615,14.214,11.270,10.730,true,
+c50_r3,50,6dof_ff,0.060,fitted,zero,1.440,2.445,0.990,10.938,true,
+c50_r3,50,6dof_ff,0.060,fitted,translation,5.178,10.788,9.470,8.874,true,
+c50_r4,50,6dof_ff,0.000,fitted,zero,1.924,3.467,0.825,18.113,true,
+c50_r4,50,6dof_ff,0.000,fitted,translation,5.625,8.831,7.704,4.573,true,
+c50_r4,50,6dof_ff,0.060,fitted,zero,1.914,3.340,0.831,10.194,true,
+c50_r4,50,6dof_ff,0.060,fitted,translation,5.225,10.923,9.225,8.557,true,
+c50_r5,50,6dof_ff,0.000,fitted,zero,1.947,3.319,0.832,23.103,true,
+c50_r5,50,6dof_ff,0.000,fitted,translation,6.099,10.083,8.213,4.649,true,
+c50_r5,50,6dof_ff,0.060,fitted,zero,5.307,11.155,4.784,11.780,false,harness integrity gate: zero case moved or produced dynamic torque
+c50_r5,50,6dof_ff,0.060,fitted,translation,4.719,9.333,5.706,3.347,false,harness integrity gate: zero case moved or produced dynamic torque
+realrig_wrong_gains,50,pid_params,0.035,fitted,zero,61.312,174.406,120.532,93.491,false,pid_params_realrig.yaml before it carried its own gains, so it inherited pid_params.yaml K_p 12 / K_d 0.35 / six-row N_p 0.97; joint velocity capped on 641 and 627 of 750 samples
+realrig_wrong_gains,50,pid_params,0.035,fitted,translation,57.344,159.654,117.391,76.435,false,pid_params_realrig.yaml before it carried its own gains, so it inherited pid_params.yaml K_p 12 / K_d 0.35 / six-row N_p 0.97; joint velocity capped on 641 and 627 of 750 samples
