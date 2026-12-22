@@ -1,0 +1,133 @@
+<launch>
+<!-- Bring the plant up with the arm on the VELOCITY hardware interface, so the
+     real CartesianVelocityController - the class that goes on the rig - can be
+     run against it.
+
+     WHY THIS FILE EXISTS. Every closed-loop number in this repository was
+     measured on CartesianVelocityControllerSim, which claims a
+     PositionJointInterface and carries all the base-motion feedforward. The
+     arm this is going onto needs CartesianVelocityController, which claims a
+     VelocityJointInterface and carries none of it. Because
+     ur.transmission.xacro hard-coded the position interface, that class could
+     not be loaded anywhere, in simulation or out, so the code path that will
+     actually run on the rig had never been executed. This launch executes it.
+
+     WHAT IS NOT HERE. MoveIt, and the position-interface controllers it drives
+     (arm_joint_controller, joint_group_position_controller). They claim the
+     arm through an interface that does not exist in this mode. This is a
+     controller test, not a replacement bringup - with_moveit_new.launch stays
+     the way everything else runs, and is untouched by this.
+
+     Drive it with docs/experiments/multisine_xyz/smoke_velocity_interface.py,
+     which moves the arm to the init pose, hands over to the Cartesian
+     controller and commands a twist. -->
+
+    <arg name="paused" default="false"/>
+    <arg name="use_sim_time" value="true"/>
+    <arg name="gui" default="false"/>
+    <arg name="headless" default="true"/>
+    <arg name="debug" value="false"/>
+    <!-- OFF by default, and that is deliberate. The six-axis gantry's yaw is
+         nearly coaxial with shoulder_pan_joint - see the header of
+         gantry_velocity_controller_6dof.yaml - and the pair form a lightly
+         loaded relative rotation mode that with_moveit_new.launch keeps quiet
+         by dropping shoulder_pan's gain and setting its i to zero. A velocity
+         loop that holds station needs integral action, which excites exactly
+         that mode: measured, shoulder_pan wound 2.3 rad at a steady
+         0.037 rad/s while every other joint sat still. Reconciling the two
+         wants the gantry's own gains looked at, which is its own job.
+         Nothing in a controller test needs the disturbance source - what this
+         checks is that CartesianVelocityController runs, claims the
+         interface, tracks a twist and stops on time. Disturbance rejection is
+         the PID node's, and is measured in docs/experiments/multisine_xyz
+         against the simulated controller. -->
+    <arg name="six_dof_gantry" default="false"/>
+    <arg name="base_pose_update_rate" default="200.0"/>
+
+    <include file="$(find gazebo_ros)/launch/empty_world.launch">
+        <arg name="world_name" value="$(find sim_gazebo)/world/one_brick.world"/>
+        <arg name="debug" value="$(arg debug)" />
+        <arg name="gui" value="$(arg gui)" />
+        <arg name="paused" value="$(arg paused)"/>
+        <arg name="use_sim_time" value="$(arg use_sim_time)"/>
+        <arg name="headless" value="$(arg headless)"/>
+    </include>
+
+    <param name="robot_description"
+           command="$(find xacro)/xacro '$(find sim_description)/urdf/xacro/main.xacro'
+                    base_pose_update_rate:=$(arg base_pose_update_rate)
+                    six_dof_gantry:=$(arg six_dof_gantry)
+                    arm_hw_interface:=hardware_interface/VelocityJointInterface" />
+
+    <!-- Velocity-sized joint gains, NOT gazebo_joint_pid_gains.yaml. Both land
+         on gazebo_ros_control/pid_gains/<joint> and both end in a torque, but
+         one acts on a position error and the other on a velocity error, and
+         they differ by four orders of magnitude. Loading the position file
+         here would multiply a velocity error by p = 3120 and saturate the
+         150 Nm limit at 0.048 rad/s, which makes the arm unusable.
+         with_moveit_new.launch's joint_pid_gains argument is not reused for
+         the same reason: it names the wrong file for this interface.
+
+         Leaving gains out altogether does not work either, which is the point
+         of the file. DefaultRobotHWSim then calls SetVelocity, which sets the
+         joint velocity once per step and lets gravity integrate the position
+         away inside it - measured at a steady 4 mm/s of sag with zero
+         commanded velocity. A real UR5e holds station on a zero velocity
+         setpoint because its cabinet loop has integral action, so these gains
+         are what makes the simulated plant honest, not a crutch. -->
+    <rosparam file="$(find sim_bringup)/config/gazebo_joint_velocity_pid_gains.yaml"
+              command="load"/>
+    <rosparam file="$(find sim_bringup)/config/gantry_velocity_controller_6dof.yaml"
+              command="load" if="$(arg six_dof_gantry)"/>
+    <node if="$(arg six_dof_gantry)" name="gantry_six_dof_controller_spawner"
+          pkg="controller_manager" type="spawner" output="screen"
+          args="gantry_velocity_controller gantry_attitude_controller"/>
+
+    <!-- The -J values ask for the init pose rather than with_moveit_new's
+         all-zeros, but do not expect to see it: gazebo_ros applies them a
+         second after the spawn - its own log calls that a "temporary hack to
+         fix the -J joint position option (issue #93)" - and the arm then
+         collapses back to within 0.14 rad of zero before any controller has
+         claimed its joints. Measured, every time. They are kept because they
+         match sim_bringup/config/initial_pose.yaml and cost nothing; the move
+         that actually gets the arm to the init pose is the trajectory the
+         smoke script sends, which reaches it to 0.004 rad. -->
+    <node name="urdf_spawner" pkg="gazebo_ros" type="spawn_model" respawn="false" output="screen"
+    args="-urdf -model sim -param robot_description
+          -x -1.3
+          -y 0.0
+          -z 0.0
+          -J shoulder_pan_joint  0
+          -J shoulder_lift_joint -1.57
+          -J elbow_joint  1.57
+          -J wrist_1_joint 0
+          -J wrist_2_joint 1.57
+          -J wrist_3_joint 1.57" />
+
+    <!-- Joint states and TF, which neither interface changes. -->
+    <rosparam file="$(find sim_moveit_config)/config/sim_gazebo_joint_states.yaml" command="load"/>
+    <node name="joint_state_controller_spawner" pkg="controller_manager" type="controller_manager"
+          respawn="false" output="screen" args="spawn joint_state_controller" />
+    <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher"
+          respawn="false" output="screen" />
+
+    <!-- The trajectory controller that can claim a velocity joint, for the
+         move off the singular spawn pose. -->
+    <rosparam file="$(find sim_moveit_config)/config/sim_trajectory_control_velocity.yaml"
+              command="load"/>
+    <node name="arm_velocity_trajectory_spawner" pkg="controller_manager" type="controller_manager"
+          respawn="false" output="screen" args="spawn arm_velocity_trajectory_controller" />
+
+    <!-- The controller under test. Loaded, not started: the smoke script
+         switches to it once the arm is at the init pose, which is what the
+         handover will look like on the rig. -->
+    <rosparam file="$(find sim_pid_control)/config/sim_vel_controller.yaml" command="load"/>
+    <node name="cartesian_velocity_loader" pkg="controller_manager" type="controller_manager"
+          respawn="false" output="screen" args="load sim_cartesian_velocity_controller" />
+
+    <param name="gantry/pid_base_state_topic"
+           value="$(eval '/gantry/base_odometry_fitted' if arg('six_dof_gantry') else '/base_pose_ground_truth')" />
+    <node if="$(arg six_dof_gantry)" name="gantry_base_motion_state" pkg="sim_bringup"
+          type="base_motion_state.py" output="screen" />
+
+</launch>

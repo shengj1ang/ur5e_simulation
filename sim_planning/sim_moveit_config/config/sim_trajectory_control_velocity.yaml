@@ -1,0 +1,54 @@
+# Arm trajectory control for the VELOCITY hardware interface.
+#
+# The position-interface equivalent is sim_trajectory_control.yaml, and the two
+# are mutually exclusive: gazebo_ros_control registers one interface per joint
+# (see the note in ur.transmission.xacro), so whichever interface the arm's
+# transmissions declare decides which of these two files can be loaded.
+# position_controllers/JointTrajectoryController cannot claim a velocity joint,
+# which is why this file exists at all - without it there is no way to move the
+# arm off its singular spawn pose when the arm is on the velocity interface,
+# and so no way to run CartesianVelocityController against this plant.
+#
+# WHY THE GAINS ARE SMALL, when gazebo_joint_pid_gains.yaml's are in the
+# thousands: these are a different quantity entirely. These convert a position
+# error in rad into a VELOCITY command in rad/s, so p is in 1/s. The ones in
+# gazebo_joint_pid_gains.yaml convert an error into a TORQUE and are in Nm/rad.
+# Loading those against a velocity interface is the failure to watch for -
+# DefaultRobotHWSim would then run VELOCITY_PID, multiplying a velocity error
+# by p = 3120 Nm per rad/s and clamping to a 150 Nm effort limit, which
+# saturates at 0.048 rad/s and makes the arm unusable. velocity_interface.launch
+# therefore loads gazebo_joint_velocity_pid_gains.yaml instead, whose gains act
+# on a velocity error and are sized to hold station against gravity.
+#
+# p = 8 1/s saturates against max_joint_velocity of 3.14 rad/s at 0.39 rad of
+# error, and the trajectory's own feedforward velocity carries the rest, so the
+# loop stays linear for the moves this makes. i is zero for the same reason it
+# is zero in the Gazebo gains: nothing here needs to hold against a steady load.
+arm_velocity_trajectory_controller:
+  type: velocity_controllers/JointTrajectoryController
+  joints:
+     - shoulder_pan_joint
+     - shoulder_lift_joint
+     - elbow_joint
+     - wrist_1_joint
+     - wrist_2_joint
+     - wrist_3_joint
+  gains:
+      shoulder_pan_joint:  {p: 8.0, i: 0.0, d: 0.1, i_clamp: 0.0}
+      shoulder_lift_joint: {p: 8.0, i: 0.0, d: 0.1, i_clamp: 0.0}
+      elbow_joint:         {p: 8.0, i: 0.0, d: 0.1, i_clamp: 0.0}
+      wrist_1_joint:       {p: 8.0, i: 0.0, d: 0.1, i_clamp: 0.0}
+      wrist_2_joint:       {p: 8.0, i: 0.0, d: 0.1, i_clamp: 0.0}
+      wrist_3_joint:       {p: 8.0, i: 0.0, d: 0.1, i_clamp: 0.0}
+  constraints:
+      goal_time: 2.0
+      stopped_velocity_tolerance: 0.05
+      shoulder_pan_joint: {trajectory: 0.3, goal: 0.05}
+      shoulder_lift_joint: {trajectory: 0.3, goal: 0.05}
+      elbow_joint: {trajectory: 0.3, goal: 0.05}
+      wrist_1_joint: {trajectory: 0.3, goal: 0.05}
+      wrist_2_joint: {trajectory: 0.3, goal: 0.05}
+      wrist_3_joint: {trajectory: 0.3, goal: 0.05}
+  stop_trajectory_duration: 0.5
+  state_publish_rate:  25
+  action_monitor_rate: 10

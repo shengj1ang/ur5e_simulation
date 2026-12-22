@@ -1,0 +1,60 @@
+# Joint-level PID gains for gazebo_ros_control when the arm is on the VELOCITY
+# hardware interface. The position-interface equivalent is
+# gazebo_joint_pid_gains.yaml, and the two must never be mixed up: both are
+# read from gazebo_ros_control/pid_gains/<joint>, but they are gains on
+# different errors and differ by four orders of magnitude.
+#
+# WHY A VELOCITY INTERFACE NEEDS GAINS AT ALL. Without any, DefaultRobotHWSim
+# satisfies a velocity command with Gazebo's SetVelocity, which sets the joint
+# velocity once per step and lets gravity integrate the position away inside
+# it. Measured: with the arm at the init pose and ZERO commanded velocity, the
+# tool sank at a steady 4 mm/s and never stopped - 11 mm over 2.6 s - with
+# shoulder_lift drifting 0.027 rad and elbow 0.011 rad, while shoulder_pan,
+# the one joint gravity exerts no torque on at that pose, moved 0.00001 rad.
+# The commands were being honoured exactly; the plant simply would not hold.
+#
+# A real UR5e does hold. Its joint loop is in the control cabinet and a
+# velocity setpoint of zero means stop and stay, because that loop has
+# integral action. So these gains are not a simulation crutch - they are what
+# makes the simulated plant behave like the real one, and without them
+# anything measured in velocity mode is measuring the sag.
+#
+# How the numbers were chosen
+# ---------------------------
+# The error here is a VELOCITY error in rad/s and the output is a torque, so p
+# is in Nm per rad/s - it is a damping coefficient. Sizing it as p = w*J puts
+# every joint's velocity loop at the same bandwidth w regardless of its
+# inertia, which matters because J spans 400:1 across this arm. w = 50 rad/s
+# gives w*dt = 0.05 at the 1 ms physics step, the same margin from the
+# discretisation limit that the position gains were sized for.
+#
+# i = 4*p holds station against gravity: it is the integral that supplies the
+# steady torque once the velocity error is zero, with a time constant p/i of
+# 0.25 s. i_clamp is the joint's effort limit from the URDF, 150 Nm on the
+# three big joints and 28 Nm on the three wrists, so the integrator can reach
+# the holding torque - shoulder_lift needs 58.5 Nm of it - but no more.
+#
+# J is from the same measurement as the position gains: the largest diagonal
+# entry of the joint-space inertia matrix over this arm's working poses, from
+# KDL on this URDF including the 0.767 kg of coupler, gripper and camera past
+# ee_link.
+#
+#   joint            J (kg m^2)     p = 50 J    i = 4 p   i_clamp
+#   shoulder_pan        3.98           199         796      150
+#   shoulder_lift       3.73           187         746      150
+#   elbow               0.81            40         162      150
+#   wrist_1             0.056          2.8        11.2       28
+#   wrist_2             0.036          1.8         7.2       28
+#   wrist_3             0.0097         0.5         1.9       28
+#
+# d is zero. The proportional term on a velocity error is already the damping;
+# a derivative term here would act on acceleration and only amplify the step's
+# own noise.
+gazebo_ros_control:
+  pid_gains:
+    shoulder_pan_joint:  {p: 199.0, i: 796.0, d: 0.0, i_clamp: 150.0}
+    shoulder_lift_joint: {p: 187.0, i: 746.0, d: 0.0, i_clamp: 150.0}
+    elbow_joint:         {p:  40.0, i: 162.0, d: 0.0, i_clamp: 150.0}
+    wrist_1_joint:       {p:   2.8, i:  11.2, d: 0.0, i_clamp:  28.0}
+    wrist_2_joint:       {p:   1.8, i:   7.2, d: 0.0, i_clamp:  28.0}
+    wrist_3_joint:       {p:   0.5, i:   1.9, d: 0.0, i_clamp:  28.0}

@@ -441,7 +441,7 @@
       <origin xyz="0 -0.045 0.022" rpy="1.5708 0 1.5708" />
     </xacro:realsense_d435>
 
-    <xacro:ur_arm_transmission prefix="${prefix}" />
+    <xacro:ur_arm_transmission prefix="${prefix}" hw_interface="${transmission_hw_interface}" />
     <xacro:ur_arm_gazebo prefix="${prefix}" />
 
     <!-- 

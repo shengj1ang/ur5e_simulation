@@ -3,6 +3,14 @@
 
     <xacro:arg name="base_pose_update_rate" default="50.0" />
     <xacro:arg name="six_dof_gantry" default="false" />
+    <!-- Which ros_control interface the six arm joints register. Leave it at
+         the default for everything that exists today; set it to
+         hardware_interface/VelocityJointInterface to run the real
+         CartesianVelocityController against this plant. See the note in
+         ur.transmission.xacro - it is a switch, and MoveIt and the
+         position-interface trajectory controllers go away with it. -->
+    <xacro:arg name="arm_hw_interface"
+               default="hardware_interface/PositionJointInterface" />
 
     <xacro:include filename="$(find sim_description)/urdf/xacro/common.gazebo.xacro" />
     <xacro:include filename="$(find sim_description)/urdf/xacro/ur5e.urdf.xacro" />
@@ -62,7 +70,8 @@
         elbow_joint_lower_limit="-3.0" elbow_joint_upper_limit="3.0"
         wrist_1_lower_limit="-3.0" wrist_1_upper_limit="3.0"
         wrist_2_lower_limit="-3.0" wrist_2_upper_limit="3.0"
-        wrist_3_lower_limit="-3.0" wrist_3_upper_limit="3.0" />
+        wrist_3_lower_limit="-3.0" wrist_3_upper_limit="3.0"
+        transmission_hw_interface="$(arg arm_hw_interface)" />
 
 
     <material name="Aquamarine1">
