@@ -1,0 +1,36 @@
+{
+  "name": "hd3-camera-residual-trio-p3",
+  "runs": [
+    "hd3-noresid-p3",
+    "hd3-ridgeresid-p3",
+    "hd3-mlpresid-p3"
+  ],
+  "labels": [
+    "无残差",
+    "岭回归残差",
+    "MLP 残差"
+  ],
+  "rms_mm": [
+    0.46768041416792133,
+    0.5054217641861659,
+    0.44963725728773957
+  ],
+  "base_peak_to_peak_mm": [
+    26.389843459312576,
+    26.397886269671083,
+    26.39576767453017
+  ],
+  "window_s": 6.833333333333333,
+  "target_quiet_rms_mm": [
+    0.00045671273086093835,
+    0.0007490100408322363,
+    0.000909706732978923
+  ],
+  "frame_count": 205,
+  "camera": "Gazebo camera sensor saved macro frames, 30 frames per simulated second, cropped to the middle 960x540",
+  "settings": [
+    "regulate_in_world=true\nbase_feedforward_mode=legacy\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n",
+    "regulate_in_world=true\nbase_feedforward_mode=legacy\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n",
+    "regulate_in_world=true\nbase_feedforward_mode=legacy\nN_p=- 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 1.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0 - 0.0  \n"
+  ]
+}
