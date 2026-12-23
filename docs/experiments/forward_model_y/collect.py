@@ -16,9 +16,20 @@ What is recorded, per run:
                assumed.
   base.csv     /base_pose_ground_truth: base_link pose and twist in `world`,
                quaternion kept whole, at the p3d plugin's native rate.
-  joints.csv   /joint_states for y_joint: position, velocity and the effort
-               gazebo_ros_control reports, which is the axis force the explicit
-               rigid-body route will want.
+  joints.csv   /joint_states: the driven axis first - position, velocity and
+               the effort gazebo_ros_control reports, which is the axis force
+               the explicit rigid-body route will want - then the six arm
+               joints, positions and velocities. The arm columns are what let
+               the offline work read back which pose a run was driven at
+               instead of taking it on trust.
+
+With `--pose-study` the catalogue carries a `pose` per run and the session
+walks them in order: the axis is centred, the arm is moved to the next SRDF
+pose, the axis is centred again under the new load, and only then does
+recording resume. The configuration each pose was actually held at, and the
+feedforward quantities that follow from it, go into arm_poses.csv. The arm is
+never re-commanded between runs of one pose, so its own settling transient is
+not in any run's data.
 
 Each run is bracketed by a zero-command pre-roll, so a history window at the
 first commanded sample is causal and real, and a zero-command post-roll, so the
@@ -40,7 +51,6 @@ import json
 import os
 from pathlib import Path
 import sys
-from xml.etree import ElementTree
 
 import numpy as np
 
@@ -56,15 +66,18 @@ from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import profiles  # noqa: E402
+import arm_state  # noqa: E402
+import profiles   # noqa: E402
 
 GANTRY = "gantry_velocity_controller"
 TRAJECTORY = "arm_joint_controller"
-ARM_JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
-              "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
+# The arm joint order and the SRDF pose lookup live in arm_state, so that the
+# collector and the thing that computes the pose's physics cannot disagree
+# about which joint is which.
+ARM_JOINTS = arm_state.ARM_JOINTS
+pose_positions = arm_state.pose_positions
 AXES = ("x", "y", "z", "r")
 AXIS = AXES.index("y")
-POSE = "init"
 
 # Long enough that the longest history window compared offline (2 s) is fully
 # inside the recording at the first commanded sample. Otherwise the start of
@@ -76,16 +89,8 @@ RECENTRE_GAIN = 0.8     # 1/s, proportional law on y
 RECENTRE_SPEED = 0.25   # m/s cap while recentring
 RECENTRE_TOLERANCE = 0.002
 RECENTRE_SETTLE = 0.005
-
-
-def pose_positions(name):
-    package = Path(rospkg.RosPack().get_path("sim_moveit_config"))
-    srdf = ElementTree.parse(package / "config" / "sim.srdf")
-    pose = srdf.find("./group_state[@name='%s'][@group='manipulator']" % name)
-    if pose is None:
-        raise ValueError("unknown manipulator pose: %s" % name)
-    joints = {j.attrib["name"]: float(j.attrib["value"]) for j in pose.findall("joint")}
-    return [joints[name] for name in ARM_JOINTS]
+ARM_SETTLE = 2.0        # s to let the arm stop ringing after a pose change
+ARM_SAMPLES = 25        # joint samples averaged into the recorded configuration
 
 
 class Recorder:
@@ -95,6 +100,7 @@ class Recorder:
         self.base = []
         self.joints = []
         self.joint_names = []
+        self.columns = None
         rospy.Subscriber("/base_pose_ground_truth", Odometry, self._base,
                          queue_size=400, tcp_nodelay=True)
         rospy.Subscriber("/joint_states", JointState, self._joint,
@@ -124,16 +130,40 @@ class Recorder:
                           angular.x, angular.y, angular.z))
 
     def _joint(self, msg):
+        """One row per message: the driven axis, then the whole arm.
+
+        The arm columns are what makes a pose something the offline work can
+        read back. They are recorded even though the trajectory controller is
+        holding the arm still, because "is being held at the init pose" and
+        "was measured at these six angles" are not the same claim, and only the
+        second one can be checked afterwards.
+        """
         if not self.joint_names:
             self.joint_names = list(msg.name)
-        try:
-            index = msg.name.index("y_joint")
-        except ValueError:
-            return
-        effort = msg.effort[index] if len(msg.effort) > index else float("nan")
-        velocity = msg.velocity[index] if len(msg.velocity) > index else float("nan")
-        self.joints.append((msg.header.stamp.to_sec(), msg.position[index],
-                            velocity, effort))
+        if self.columns is None or len(msg.name) != self.columns[0]:
+            index = {name: position for position, name in enumerate(msg.name)}
+            if "y_joint" not in index:
+                return
+            self.columns = (len(msg.name), index["y_joint"],
+                            [index.get(name) for name in ARM_JOINTS])
+        _, axis, arm = self.columns
+
+        def at(values, position):
+            if position is None or len(values) <= position:
+                return float("nan")
+            return values[position]
+
+        self.joints.append(
+            tuple([msg.header.stamp.to_sec(), msg.position[axis],
+                   at(msg.velocity, axis), at(msg.effort, axis)]
+                  + [at(msg.position, position) for position in arm]
+                  + [at(msg.velocity, position) for position in arm]))
+
+    def arm_q(self, samples=ARM_SAMPLES):
+        """The measured arm configuration, averaged over the last `samples`."""
+        rows = np.array(self.joints[-samples:], dtype=float)
+        assert len(rows), "no joint states to read the arm configuration from"
+        return rows[:, 4:4 + len(ARM_JOINTS)].mean(axis=0).tolist()
 
     def slice(self, stream, begin, end):
         rows = getattr(self, stream)
@@ -150,7 +180,11 @@ class Recorder:
 
 BASE_FIELDS = ["t", "x", "y", "z", "qx", "qy", "qz", "qw",
                "vx", "vy", "vz", "wx", "wy", "wz"]
-JOINT_FIELDS = ["t", "y_position", "y_velocity", "y_effort"]
+# The first four are unchanged from the single-pose collections, so an older
+# dataset still reads and the arm columns are purely an addition.
+JOINT_FIELDS = (["t", "y_position", "y_velocity", "y_effort"]
+                + ["q%d" % i for i in range(len(ARM_JOINTS))]
+                + ["qd%d" % i for i in range(len(ARM_JOINTS))])
 
 
 def write_csv(path, fields, rows):
@@ -159,6 +193,17 @@ def write_csv(path, fields, rows):
         writer.writerow(fields)
         for row in rows:
             writer.writerow(["%.9g" % value for value in row])
+
+
+def write_dict_csv(path, fields, rows):
+    """Like write_csv, for rows that carry names as well as numbers."""
+    with path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(fields)
+        for row in rows:
+            writer.writerow(["%.9g" % row[field]
+                             if isinstance(row[field], float) else row[field]
+                             for field in fields])
 
 
 class Driver:
@@ -241,7 +286,28 @@ def recentre(driver, recorder, label):
     return dict(seconds=taken, y=recorder.y, settled=bool(settled))
 
 
-def start_controllers():
+def move_arm(client, pose, seconds=4.0):
+    """Drive the arm to one SRDF pose and leave the controller holding it.
+
+    Called once per pose block rather than once per run: the arm is a load on
+    the gantry, not part of the excitation, and re-commanding it between runs
+    of the same pose would put its own settling transient into the data.
+    """
+    goal = FollowJointTrajectoryGoal()
+    goal.trajectory.joint_names = ARM_JOINTS
+    goal.trajectory.points = [JointTrajectoryPoint(
+        positions=pose_positions(pose), time_from_start=rospy.Duration(seconds))]
+    goal.goal_time_tolerance = rospy.Duration(3.0)
+    client.send_goal(goal)
+    assert client.wait_for_result(rospy.Duration(seconds + 16.0)), (
+        "arm did not reach %s" % pose)
+    assert client.get_state() == 3, client.get_result()
+    rospy.sleep(ARM_SETTLE)
+    rospy.loginfo("arm is at the %s pose, and the trajectory controller is holding it",
+                  pose)
+
+
+def start_controllers(pose):
     config = Path(rospkg.RosPack().get_path("sim_bringup")) / "config" / ("%s.yaml" % GANTRY)
     for content, namespace in rosparam.load_file(str(config)):
         rosparam.upload_params(namespace, content)
@@ -252,19 +318,12 @@ def start_controllers():
     client = actionlib.SimpleActionClient("/%s/follow_joint_trajectory" % TRAJECTORY,
                                           FollowJointTrajectoryAction)
     assert client.wait_for_server(rospy.Duration(60)), "no arm trajectory action server"
-    goal = FollowJointTrajectoryGoal()
-    goal.trajectory.joint_names = ARM_JOINTS
-    goal.trajectory.points = [JointTrajectoryPoint(positions=pose_positions(POSE),
-                                                   time_from_start=rospy.Duration(4.0))]
-    goal.goal_time_tolerance = rospy.Duration(3.0)
-    client.send_goal(goal)
-    assert client.wait_for_result(rospy.Duration(20.0)), "arm did not reach %s" % POSE
-    assert client.get_state() == 3, client.get_result()
-    rospy.loginfo("arm is at the %s pose, and the trajectory controller is holding it", POSE)
+    move_arm(client, pose)
 
     assert load(GANTRY).ok, "could not load %s" % GANTRY
     assert switch([GANTRY], [], 2, False, 5.0).ok, "could not start %s" % GANTRY
     rospy.loginfo("%s is running", GANTRY)
+    return client
 
 
 def measure_command_latency(driver, recorder):
@@ -301,12 +360,20 @@ def main():
                            help="collect the new seed-study training, validation and test runs")
     catalogue.add_argument("--band-study", action="store_true",
                            help="collect the 2 to 5 Hz band catalogue only")
+    catalogue.add_argument("--pose-study", action="store_true",
+                           help="collect the multi-pose catalogue: the whole "
+                                "catalogue at the main pose and a subset at "
+                                "each of the others")
+    parser.add_argument("--poses", default="",
+                        help="restrict the pose catalogue to these poses")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--probe", action="store_true",
                         help="report what the bringup publishes, then stop")
     args = parser.parse_args(rospy.myargv()[1:])
 
-    if args.seed_study:
+    if args.pose_study:
+        runs = profiles.pose_catalogue()
+    elif args.seed_study:
         runs = profiles.seed_study_catalogue()
     elif args.band_study:
         runs = profiles.band_study_catalogue()
@@ -320,6 +387,18 @@ def main():
     if args.split:
         wanted = set(args.split.split(","))
         runs = [r for r in runs if r["split"] in wanted]
+    if args.poses:
+        # Without --pose-study the catalogue carries no pose at all, so every
+        # run would fall back to the main pose and a filter that names it would
+        # quietly keep the whole single-pose catalogue instead of selecting
+        # anything. Refuse rather than collect the wrong thing.
+        assert args.pose_study, (
+            "--poses selects among the poses of the pose study, so it needs "
+            "--pose-study as well; without it there are no poses to select")
+        wanted = set(args.poses.split(","))
+        unknown = wanted - {pose for pose, _ in profiles.POSES}
+        assert not unknown, "unknown pose(s): %s" % ", ".join(sorted(unknown))
+        runs = [r for r in runs if r.get("pose", profiles.MAIN_POSE) in wanted]
     if args.limit:
         runs = runs[:args.limit]
     assert runs, "no runs selected"
@@ -329,7 +408,13 @@ def main():
     if args.dry_run:
         for run in runs:
             print(profiles.describe(run))
-        print("%d runs" % len(runs))
+        tally = {}
+        for run in runs:
+            pose = run.get("pose", profiles.MAIN_POSE)
+            tally[pose] = tally.get(pose, 0) + 1
+        print("%d runs over %d pose(s): %s"
+              % (len(runs), len(tally),
+                 ", ".join("%s %d" % item for item in tally.items())))
         return
 
     rospy.init_node("forward_model_collect", anonymous=True)
@@ -344,7 +429,10 @@ def main():
         print("joint_states carries %d joints: %s"
               % (len(recorder.joint_names), ", ".join(recorder.joint_names)))
         print("y_joint position %+.6f velocity %+.6f effort %+.6f"
-              % tuple(joints[-1, 1:]))
+              % tuple(joints[-1, 1:4]))
+        print("arm configuration %s"
+              % " ".join("%+.4f" % value
+                         for value in joints[-1, 4:4 + len(ARM_JOINTS)]))
         print("base rate %.1f Hz, joint rate %.1f Hz"
               % (1.0 / np.median(np.diff(base[:, 0])),
                  1.0 / np.median(np.diff(joints[:, 0]))))
@@ -355,7 +443,9 @@ def main():
         return
     rospy.on_shutdown(lambda: driver.publisher.publish(
         Float64MultiArray(data=[0.0] * len(AXES))))
-    start_controllers()
+    poses = [run.get("pose", profiles.MAIN_POSE) for run in runs]
+    roles = dict(profiles.POSES)
+    trajectory = start_controllers(poses[0])
     for _ in range(100):
         if driver.publisher.get_num_connections():
             break
@@ -366,7 +456,30 @@ def main():
     latency = measure_command_latency(driver, recorder)
 
     manifest = []
+    measured_poses = {}
+
+    def note_pose(pose):
+        """Record the configuration the arm is actually holding right now."""
+        entry = measured_poses.setdefault(
+            pose, dict(role=roles.get(pose, ""), runs=0, q=None))
+        entry["q"] = recorder.arm_q()
+        rospy.loginfo("pose %s measured at %s", pose,
+                      " ".join("%+.4f" % value for value in entry["q"]))
+
+    current_pose = poses[0]
+    note_pose(current_pose)
     for index, run in enumerate(runs):
+        pose = poses[index]
+        if pose != current_pose:
+            # Centre the axis before the arm moves, so the pose change starts
+            # from the same place every time, and let the new load settle
+            # before anything is recorded under it.
+            recentre(driver, recorder, "before %s" % pose)
+            move_arm(trajectory, pose)
+            recentre(driver, recorder, "at %s" % pose)
+            current_pose = pose
+            note_pose(pose)
+        measured_poses[pose]["runs"] += 1
         t, values = profiles.command(run)
         directory = out / "runs" / run["run"]
         directory.mkdir(parents=True, exist_ok=True)
@@ -395,9 +508,11 @@ def main():
         gaps = np.diff(measured[:, 0])
         row = dict(run=run["run"], family=run["family"], split=run["split"],
                    holdout=run["holdout"], duration=run["duration"],
+                   pose=pose,
                    parameters=json.dumps({k: v for k, v in run.items()
                                           if k not in ("run", "family", "split",
-                                                       "holdout", "duration")},
+                                                       "holdout", "duration",
+                                                       "pose")},
                                          sort_keys=True),
                    pre_roll=PRE_ROLL, post_roll=POST_ROLL,
                    command_start=command_start, command_end=command_start + t[-1],
@@ -427,8 +542,25 @@ def main():
         writer = csv.DictWriter(stream, fieldnames=list(manifest[0]))
         writer.writeheader()
         writer.writerows(manifest)
+    # The arm configuration each pose was actually held at, and what the
+    # deployed feedforward's own arithmetic makes of it. This is the file the
+    # `physical` feature set is built from; without it only the recorded joint
+    # angles are available, which is still enough for the `joints` one.
+    arm_rows = arm_state.report(measured_poses)
+    if arm_rows:
+        write_dict_csv(out / "arm_poses.csv", arm_state.FIELDS, arm_rows)
+        for row in arm_rows:
+            rospy.loginfo("%s: reach %.3f m, centre of mass (%+.3f %+.3f %+.3f), "
+                          "tau per unit a_y %.3f",
+                          row["pose"], row["reach_xy"], row["com_x"],
+                          row["com_y"], row["com_z"], row["tau_per_a_y"])
+
     with (out / "session.json").open("w") as stream:
-        json.dump(dict(rate_hz=rate_hz, pose=POSE, axis="y",
+        json.dump(dict(rate_hz=rate_hz, pose=poses[0], axis="y",
+                       poses=list(measured_poses),
+                       pose_runs={pose: entry["runs"]
+                                  for pose, entry in measured_poses.items()},
+                       arm_state_available=arm_state.available(arm_rows),
                        configured_base_rate_hz=configured_rate,
                        command_to_motion_s=latency,
                        pre_roll_s=PRE_ROLL, post_roll_s=POST_ROLL,

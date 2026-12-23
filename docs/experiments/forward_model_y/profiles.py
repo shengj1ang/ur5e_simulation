@@ -43,7 +43,13 @@ the trajectory's identity instead of making it read the motion.
 
 import numpy as np
 
-RATE = 200.0                 # Hz, command publish rate and the analysis grid
+# Hz, the rate the velocity command is published at. The analysis grid is
+# dataset.RATE and is a separate decision; both are 50 Hz, which is the rate the
+# real rig's state comes back at. One consequence worth knowing: an 8 Hz tone
+# published at 50 Hz is a visibly stepped sine, 6.25 samples to a period, so
+# the highest tones excite the plant with a coarser staircase than they did at
+# 200 Hz. The caps below are continuous-time figures and do not see that.
+RATE = 50.0
 PEAK_VELOCITY = 0.30         # m/s, never exceeded by any command
 PEAK_ACCELERATION = 4.0      # m/s^2, cap on the implied command acceleration
 # Pulses are deliberately the one wideband, out-of-band family, so they get a
@@ -287,8 +293,129 @@ def command(run, rate=RATE):
     """(t, v) for one run: the time grid and the commanded y velocity."""
     t = np.arange(0.0, run["duration"] + 0.5 / rate, 1.0 / rate)
     parameters = {k: v for k, v in run.items()
-                  if k not in ("family", "split", "holdout", "run")}
+                  if k not in ("family", "split", "holdout", "run", "pose")}
     return t, WAVEFORMS[run["family"]](t, **parameters)
+
+
+# --------------------------------------------------------------------------
+# The arm-pose catalogue.
+#
+# Everything above holds the arm at one pose and asks what the base does, so
+# the arm's configuration is a constant folded into every fit. This catalogue
+# drives the same Y axis at several arm poses, which is what makes the
+# configuration something a model can be *given* rather than something it has
+# no way to know.
+#
+# The poses are the manipulator group states already in sim.srdf, so the
+# collector keeps reading its pose targets from the robot description rather
+# than carrying a second definition of the same thing. Reach below is the
+# horizontal distance from the arm base to the flange at that pose, from the
+# UR5e DH parameters: an ordering of the poses, not a calibration. What the
+# models are fed is measured and written per pose into arm_poses.csv.
+#
+# Which pose to hold out is the whole design. `1st_reco_start` has the same
+# reach as `2nd_reco_start` (both shoulder lift -1, elbow 1) and the same
+# shoulder pan as `init` and `home1` (zero), so each of its coordinates is
+# inside the training set and only the combination is new. That is the pose
+# equivalent of the 2.5 Hz frequency holdout. Holding out the one side-facing
+# pose instead would ask for a direction that never appeared at all, which is
+# the `waveform` kind of question and would not separate "cannot interpolate
+# between poses" from "never saw a side-facing arm".
+POSES = (
+    ("back",           "train"),    # 0.31 m, most folded
+    ("init",           "train"),    # 0.51 m, the pose the single-pose dataset used
+    ("2nd_reco_start", "train"),    # 0.73 m, side facing: shoulder pan 1.57
+    ("home1",          "train"),    # 0.85 m, horizontal full reach
+    ("1st_reco_start", "test"),     # 0.73 m, forward at the same reach
+)
+MAIN_POSE = "init"
+
+# The conditions driven at every pose, selected from the catalogue above by
+# family and a few parameters. They are a strict subset of what the main pose
+# already drives, which is what keeps the comparison across poses honest: the
+# same command, the same guard, the same recentring, only the arm differs.
+#
+# Nothing held out at the main pose may appear here. Driving a chirp at
+# another pose would put the `waveform` family into training and quietly
+# destroy that holdout; the same goes for 2.5 Hz, 0.25 m/s and `segmented`.
+# The selector enforces this by only ever matching train and val entries, and
+# the self-check at the bottom of this file fails if that ever stops holding.
+POSE_SUBSET = (
+    ("still", {}),
+    ("step_hold", dict(peak=+0.05)),
+    ("step_hold", dict(peak=+0.15)),
+    ("step_hold", dict(peak=+0.30)),
+    ("step_hold", dict(peak=-0.10)),
+    ("single", dict(frequency=0.5)),
+    ("single", dict(frequency=1.0)),
+    ("single", dict(frequency=3.0)),
+    ("single", dict(frequency=3.5)),
+    ("single", dict(frequency=5.0)),
+    ("single", dict(frequency=8.0)),
+    ("reversal", dict(half_period=0.5, peak=0.30)),
+    ("reversal", dict(half_period=1.0, peak=0.15)),
+    ("reversal", dict(half_period=2.0, peak=0.30)),
+    ("multisine", dict(seed=1)),
+    ("multisine", dict(seed=2)),
+    ("multisine", dict(seed=5)),
+    ("pulse", dict(width=0.15, peak=0.30)),
+    ("pulse", dict(width=0.30, peak=0.30)),
+    ("pulse", dict(width=0.60, peak=0.15)),
+)
+
+
+def pose_subset(base=None):
+    """The POSE_SUBSET entries resolved against the main catalogue.
+
+    Where a family and parameter set matches more than one entry - the tones
+    are driven at two amplitudes - the largest peak is taken, so that one line
+    of POSE_SUBSET is one run.
+    """
+    base = catalogue() if base is None else base
+    chosen = []
+    for family, wanted in POSE_SUBSET:
+        matches = [run for run in base
+                   if run["family"] == family
+                   and run["split"] in ("train", "val")
+                   and all(key in run and run[key] == value
+                           for key, value in wanted.items())]
+        assert matches, "no train or val run matches %s %s" % (family, wanted)
+        chosen.append(max(matches, key=lambda run: abs(run.get("peak", 0.0))))
+    return chosen
+
+
+def pose_catalogue():
+    """Every run of the multi-pose collection, grouped by pose.
+
+    The main pose drives the whole catalogue, so its runs are comparable with
+    the single-pose results run for run. Every other training pose drives the
+    subset, keeping each condition's own train or val role, so that validation
+    covers poses too and the history window is not chosen on one pose alone.
+
+    The held-out pose drives only the conditions that *train* at the main pose.
+    Its runs are the only ones labelled `pose`, and because every one of their
+    commands is in the training set at another pose, the pose is the only thing
+    about them that is new.
+    """
+    base = catalogue()
+    subset = pose_subset(base)
+    runs = []
+    for pose, role in POSES:
+        if pose == MAIN_POSE:
+            entries = base
+        elif role == "test":
+            entries = [run for run in subset if run["split"] == "train"]
+        else:
+            entries = subset
+        for index, entry in enumerate(entries):
+            run = dict(entry)
+            run["pose"] = pose
+            if role == "test":
+                run["split"] = "test"
+                run["holdout"] = "pose"
+            run["run"] = "%s_%03d_%s_%s" % (pose, index, run["family"], run["split"])
+            runs.append(run)
+    return runs
 
 
 def augmentation_catalogue():
@@ -1233,3 +1360,34 @@ if __name__ == "__main__":
             assert signature(run) not in trained, "%s is in training" % run["run"]
     print("repeats match a training run; frequency, amplitude, waveform and "
           "new_seed holdouts do not")
+
+    # The pose catalogue, and the one mistake that would silently invalidate
+    # it: a condition driven at another pose that the main pose holds out.
+    poses = pose_catalogue()
+    counts, seconds = {}, {}
+    for run in poses:
+        counts[run["pose"]] = counts.get(run["pose"], 0) + 1
+        seconds[run["pose"]] = seconds.get(run["pose"], 0.0) + run["duration"]
+    print("\n%d runs over %d arm poses:" % (len(poses), len(counts)))
+    for pose, role in POSES:
+        splits = {}
+        for run in poses:
+            if run["pose"] == pose:
+                splits[run["split"]] = splits.get(run["split"], 0) + 1
+        print("   %-16s %-5s %3d runs, %4.0f s commanded, %s"
+              % (pose, role, counts[pose], seconds[pose], splits))
+    assert len({run["run"] for run in poses}) == len(poses), "duplicate run id"
+
+    # A repeat at the main pose drives a training command on purpose, so the
+    # genuine holdouts are the test signatures that training does not contain.
+    held = {signature(r) for r in runs if r["split"] == "test"} - trained
+    for run in poses:
+        if run["pose"] == MAIN_POSE:
+            continue
+        assert signature(run) not in held, (
+            "%s drives a command the main pose holds out" % run["run"])
+        if run["holdout"] == "pose":
+            assert signature(run) in trained, (
+                "%s is new in more than its pose" % run["run"])
+    print("no run at another pose drives a command the main pose holds out, and "
+          "every\n`pose` holdout run drives a command that trains at another pose")

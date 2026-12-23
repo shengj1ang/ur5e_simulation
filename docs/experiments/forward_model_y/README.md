@@ -6,8 +6,12 @@ and does it beat the explicit models already in the repository?
 
 Only the **Y axis** is here. Offline prediction is stage 1; the closed-loop
 end-effector comparison is stage 2, and stage 3 takes apart why it came out
-the way it did. X, Z, yaw, multi-axis excitation, training at a second arm
-pose and online adaptation are later stages.
+the way it did. X, Z, yaw, multi-axis excitation and online adaptation are
+later stages. Training at more than one arm pose is no longer one of them:
+the catalogue, the collector and the feature sets for it are in place and are
+described under [the arm pose](#the-arm-pose) below. **No multi-pose data has
+been collected yet**, so every number in this file is still from the
+single-pose collection.
 
 Nothing in this directory changes any control code or configuration: the
 bringups read the deployed configuration files unchanged, and the only things
@@ -20,15 +24,19 @@ a read-only plugin.
 
 | Task | What the model is given at sample *k* | Models entered |
 |---|---|---|
-| **history only** | the base's own position and velocity up to *k*, nothing else | `const_velocity`, `linear_ar`, `mlp_nar` |
-| **known command** | the same, plus the velocity commands already scheduled ahead | `linear_arx`, the `second_order_*` family, `mlp_narx` |
+| **history only** | the base's own position and velocity up to *k*, nothing else | `const_velocity`, `linear_ar`, `mlp_nar`, `transformer_nar` |
+| **known command** | the same, plus the velocity commands already scheduled ahead | `linear_arx`, the `second_order_*` family, `mlp_narx`, `transformer_narx` |
 
 They are trained and scored separately and never pooled. Being told the future
 command is a different, easier question, and a table that mixes the two says
 nothing about either.
 
+Whether the model is told the **arm's configuration** is a third axis and not a
+third task: the question and the command visibility are unchanged, and the
+variants carry the same name with a suffix. See [the arm pose](#the-arm-pose).
+
 Both are asked for the same thing: the **position increment** and the
-**velocity** of `base_link` at 25, 50, 100 and 200 ms ahead.
+**velocity** of `base_link` at 20, 40, 100 and 200 ms ahead.
 
 ## Running it
 
@@ -45,6 +53,16 @@ python3 evaluate.py ~/results/fm  ~/results/fm_models
 python3 plots.py    ~/results/fm  ~/results/fm_models
 ```
 
+The multi-pose collection is the same three steps with one flag. It is about
+two hours in one bringup, and `train.py` picks the pose-aware variants up on
+its own from what the collection contains:
+
+```bash
+docs/experiments/forward_model_y/run_collect.sh ~/results/fmpose --pose-study
+python3 train.py    ~/results/fmpose ~/results/fmpose_models
+python3 evaluate.py ~/results/fmpose ~/results/fmpose_models
+```
+
 `collect.py --dry-run` prints the catalogue without starting anything, and
 `--only NAME` or `--split train` drives part of it. `train.py --quick` cuts the
 epochs down for a smoke test.
@@ -57,21 +75,28 @@ MLP across three training seeds and fresh offline and closed-loop conditions.
 
 ## What was recorded
 
-One Gazebo bringup, the arm held at the SRDF `init` pose by
-`arm_joint_controller` throughout, so the load on the gantry is the same in
-every run. No Cartesian controller runs: it would be a second actuator working
-on the same structure and its reaction would end up in the labels.
+One Gazebo bringup, the arm held at one SRDF pose by `arm_joint_controller`
+throughout — `init` unless `--pose-study` walks several — so the load on the
+gantry is the same in every run of a pose. No Cartesian controller runs: it
+would be a second actuator working on the same structure and its reaction would
+end up in the labels.
 
-68 runs, one per catalogue entry, each driven from rest and returned to rest.
-Per run, three raw streams, unfiltered and unresampled:
+68 runs at the main pose, one per catalogue entry, each driven from rest and
+returned to rest; 143 runs over five poses with `--pose-study`. Per run, three
+raw streams, unfiltered and unresampled:
 
 | File | Source | Columns |
 |---|---|---|
 | `command.csv` | the collector itself | `t` sim time the command was **published**, `vy_command` the value published |
 | `base.csv` | `/base_pose_ground_truth` (p3d, 200 Hz) | `t`, `x y z`, `qx qy qz qw`, `vx vy vz`, `wx wy wz`, pose and twist of `base_link` in `world` |
-| `joints.csv` | `/joint_states` (50 Hz) | `t`, `y_position`, `y_velocity`, `y_effort` |
+| `joints.csv` | `/joint_states` (50 Hz) | `t`, `y_position`, `y_velocity`, `y_effort`, then `q0`–`q5` and `qd0`–`qd5`, the six arm joints |
 
-`runs.csv` is the manifest: family, split, holdout, waveform parameters, the
+`arm_poses.csv` is written once per session, one row per pose: the
+configuration the arm was *measured* holding, and the quantities the deployed
+feedforward derives from it. See [the arm pose](#the-arm-pose).
+
+`runs.csv` is the manifest: family, split, holdout, the arm pose, waveform
+parameters, the
 sim times the commanded waveform started and ended, sample counts and rates,
 the measured peak velocity and travel, whether the travel guard fired, and
 where the between-run recentring left the axis. `session.json` holds what is
@@ -107,8 +132,9 @@ tone families — inside the band the existing second-order fit was identified
 over — and at 8 m/s² for pulses, which are deliberately the one out-of-band
 family.
 
-Splits are over **whole runs**, never over windows. 43 train, 7 validation,
-18 test. The test runs are six distinct kinds of holdout:
+Splits are over **whole runs**, never over windows. At the main pose: 43 train,
+7 validation, 18 test. The test runs are six distinct kinds of holdout, and a
+seventh - the arm pose - exists only in the multi-pose collection:
 
 | Holdout | What it withholds | What it answers |
 |---|---|---|
@@ -118,6 +144,7 @@ Splits are over **whole runs**, never over windows. 43 train, 7 validation,
 | `amplitude` | 0.25 m/s peak | an amplitude between trained ones |
 | `waveform` | the whole `chirp` family | a kind of motion never trained on |
 | `rhythm` | mid-run frequency changes | catching up after the rhythm changes |
+| `pose` | a whole arm pose, with `--pose-study` only | a configuration between trained ones |
 
 `repeat` is the one to read first. It is not a generalisation test: it drives a
 training condition a second time, so its error is the run-to-run floor. A model
@@ -128,15 +155,30 @@ that beats another by less than that spread has not been shown to be better.
 `dataset.py` owns every decision that could be got wrong about lining the
 streams up, so a mistake there can be fixed without re-running Gazebo.
 
-* Each run is resampled onto a uniform 200 Hz grid with `t = 0` at the first
-  commanded sample. The command is held, not interpolated — a zero-order hold
+* Each run is resampled onto a uniform **50 Hz** grid with `t = 0` at the first
+  commanded sample. 50 Hz is the rate the arm's own state comes back at, so it
+  is the rate a model could actually be fed on the real rig; the ground truth is
+  still *recorded* at 200 Hz and interpolated down, because recording finer
+  costs nothing and is what lets the acceptance stage check sub-grid timing.
+  The horizons are whole numbers of grid steps - 20 ms is one step - which is
+  why they are 20 and 40 ms rather than the 25 and 50 ms of the single-pose
+  work: asking for 25 ms at 50 Hz would have quietly returned 20 ms under the
+  wrong name. The command is held, not interpolated — a zero-order hold
   is what actually reached the axis. The measurements are interpolated linearly.
 * Features are **relative**: past positions as differences from the present
   position, and past velocities. The lags are 25 points spread evenly over the
   history window, so comparing a 0.25 s window with a 2 s one compares the span
   of history and not the number of parameters.
+
+  With one exception, introduced by the 50 Hz grid: a 0.25 s window is only 12
+  grid steps long, and 12 steps cannot hold 25 distinct integer lags, so that
+  window gets **12** taps rather than 25. At 200 Hz it was 50 steps and all 25
+  were distinct. Nothing can be done about this - the samples do not exist - but
+  it means the shortest window is compared with fewer parameters than the others,
+  which if anything favours the longer windows. Read a 0.25 s win as real and a
+  0.25 s loss as partly a parameter-count effect.
 * With commands visible, the past commands at the same lags and the future
-  commands at 12 points up to 200 ms ahead are added.
+  commands at 8 points up to 200 ms ahead are added.
 * **Nothing identifying the trajectory is fed in.** Not the frequency, not the
   amplitude, not the waveform family, not the run id. Those are in the manifest
   for scoring and traceability only.
@@ -150,6 +192,116 @@ streams up, so a mistake there can be fixed without re-running Gazebo.
   inside it.
 * Normalisation statistics come from the training runs only.
 
+## The arm pose
+
+The arm is a load on the gantry, and where it is changes what the same command
+does to the base. In the single-pose collection it is a constant: the arm is
+held at `init` from the first run to the last, so nothing any model is given
+mentions it, and nothing any model learns can transfer to another pose. The
+deployed feedforward is in a different position — `M(q)`, `G(q)`, `J(q)` and
+the lever arm are all evaluated at the measured configuration every cycle, so
+it carries the pose for free and a learned residual does not.
+
+`--pose-study` is what closes that gap. Five of `sim.srdf`'s manipulator group
+states, ordered by how far the arm reaches horizontally:
+
+| Pose | Role | Reach | Shoulder pan | What it is |
+|---|---|---|---|---|
+| `back` | train | 0.31 m | 0 | most folded |
+| `init` | train | 0.51 m | 0 | the pose the single-pose dataset used |
+| `2nd_reco_start` | train | 0.73 m | 1.57 | side facing |
+| `home1` | train | 0.85 m | 0 | horizontal full reach |
+| `1st_reco_start` | **test** | 0.73 m | 0 | forward at the same reach |
+
+Reach is from the UR5e DH parameters: an ordering of the poses, not a
+calibration. The main pose drives the whole 68-run catalogue, so its runs stay
+comparable with the single-pose results run for run; the other training poses
+drive a 20-run subset of it, keeping each condition's own train or val role so
+that validation covers poses too; the held-out pose drives the 15 of those that
+*train* elsewhere. 143 runs in all.
+
+**Which pose is held out is the whole design.** `1st_reco_start` has the same
+reach as `2nd_reco_start` and the same shoulder pan as `init` and `home1`, so
+each of its coordinates is inside the training set and only the combination is
+new — the pose equivalent of the 2.5 Hz frequency holdout. Holding out the one
+side-facing pose instead would ask for a direction that never appeared at all,
+which is the `waveform` kind of question and would not separate "cannot
+interpolate between poses" from "never saw a side-facing arm".
+
+Nothing held out at the main pose may be driven at another one. Driving a chirp
+elsewhere would put the `waveform` family into training and quietly destroy
+that holdout; `python3 profiles.py` fails if that ever stops holding.
+
+`dataset.ARM_INPUTS` is what a model may be told about it:
+
+| Input | Columns | What it is |
+|---|---|---|
+| `none` | — | the arm is not mentioned. Every single-pose result |
+| `joints` | 6 | the pose's measured joint angles, constant per pose |
+| `physical` | 4 | `com_x`, `com_y`, `com_z`, `tau_per_a_y` — see below |
+| `joints_live` | 6 | the joint angles *as measured at sample k* |
+
+`arm_state.py` computes the physical set with PyKDL on the same `base_link` to
+`ee_link` chain the Cartesian controllers are configured with, and lumps the
+0.767 kg beyond the tip into the tip segment the way `distal_inertia.h` does —
+without it the model is wrong by about a kilogram at the longest lever arm. It
+builds the chain from the URDF itself rather than through `kdl_parser_py`,
+which the simulation VM does not have; the twenty lines that do it follow
+`kdl_parser.cpp`'s conversion rather than re-deriving it.
+
+`tau_per_a_y` is the norm of `M(q) J#(q) (-e_y) + G_y(q)`, the joint torque a
+unit of base acceleration along y costs: not a proxy for the feedforward's
+arithmetic but literally it, from `computeInertialTorque`. Two things have to
+hold for that to be true rather than nearly true, and both were found by
+checking rather than assumed:
+
+* The controller adds a third term, `M J# (-Jdot qdot)`. The arm is held still
+  for every run, so `qdot` is zero and so is that term. For a static pose this
+  is the whole of the shipped arithmetic, not a simplification of it.
+* `J#` has to be the controller's damped inverse, `ik_sigma_min` 0.05 and
+  `ik_lambda` 0.2 from `controllers.yaml`, not KDL's default damping. It
+  matters most exactly where it would be easiest to miss: at `home1`, the
+  near-singular full reach, the default gives 6.70 and the controller's damping
+  gives 1.24.
+
+That is the point of offering it. If a network given exactly what the explicit
+model is given still does better, the difference is not that the network knows
+something the model could not be told.
+
+Measured at the SRDF targets, the five poses come out at:
+
+| Pose | Reach | Centre of mass in `base_link` | `tau_per_a_y` |
+|---|---|---|---|
+| `back` | 0.315 m | (+0.039, +0.092, +0.304) | 0.813 |
+| `init` | 0.510 m | (+0.108, +0.094, +0.387) | 0.155 |
+| `2nd_reco_start` | 0.734 m | (−0.091, +0.242, +0.354) | 0.617 |
+| `home1` | 0.850 m | (+0.336, +0.100, +0.149) | 1.240 |
+| `1st_reco_start` | 0.734 m | (+0.242, +0.092, +0.354) | **1.086** |
+
+`tau_per_a_y` is not monotone in reach, and it should not be expected to be: a
+force along y exerts no torque about a joint axis parallel to it, so how the
+shoulder pan is turned matters as much as how far the arm reaches. What the
+table does show is that the held-out pose is interpolative in the coordinates
+the models are actually given, not only in reach: its `tau_per_a_y` sits
+between `2nd_reco_start` and `home1`, and each component of its centre of mass
+lies inside the training poses' range.
+
+`joints` and `joints_live` differ by under a milliradian, and the difference is
+not nothing: the servos deflect under the base's acceleration, so the measured
+angles are a faint accelerometer. A model handed them can read the *disturbance*
+instead of the *configuration*, which would flatter it for a reason that has
+nothing to do with knowing the pose. `joints` is the clean question and is what
+`train.py` compares; `joints_live` is there because on a real arm that
+deflection is information rather than a confound.
+
+`train.py` fits one network per arm input per task, same architecture, same
+seeds, same runs, each choosing its own history window on validation — being
+told the pose can change how much history is worth keeping. With a single-pose
+collection it finds one pose, says so, and fits only the pose-blind variant,
+so an old collection reproduces exactly as before. `evaluate.py` adds
+`errors-by-pose-*.csv` and a table per pose; the explicit `second_order_*`
+models were identified at `init` alone, so their rows are where that shows up.
+
 ## The models
 
 `models.py`. The network is written out longhand in numpy — a few thousand
@@ -162,6 +314,22 @@ runnable with what is already installed in the simulation VM.
   20.61 Hz at damping 0.25, integrated with the same trapezoidal scheme
   `sim_bringup/scripts/gantry_disturbance.py` uses, so "the existing maths
   model" means the arithmetic that actually ships.
+
+  The filter is **sub-stepped**: it advances at 200 Hz internally and is sampled
+  onto the 50 Hz grid, rather than taking one 20 ms step per grid sample. This
+  is not a refinement, it is what keeps the baseline honest. At a 20 ms step
+  `omega_n * step` is 2.59 for this loop and the grid's Nyquist, 25 Hz, sits
+  barely above the 20.61 Hz resonance itself; the trapezoidal scheme warps the
+  resonance badly there, and the shipped controller never takes steps that
+  large. Integrating it on the grid would have produced a caricature of the
+  deployed model and then compared the learned models against *that*.
+
+  Within each grid step the command is **held**, not interpolated: the axis
+  receives a staircase, and ramping between grid samples moves the command half
+  a step early, which is 10 ms at 50 Hz. Over the 143-run 50 Hz collection the
+  deployed model's open-loop velocity RMSE was 0.00782 m/s interpolated and
+  0.00675 m/s held. The deployed code's own per-tick averaging is a hold too,
+  since its ticks are far shorter than a command interval.
 * `second_order_deployed_aligned` — the same, with **only** a time delay
   refitted. See below.
 * `second_order_refit` — gain, frequency, damping and delay all refitted on the
@@ -172,6 +340,18 @@ runnable with what is already installed in the simulation VM.
   comparison against learned models, which also see the measurements.
 * `mlp_nar` / `mlp_narx` — two hidden layers of 64 tanh units, Adam, early
   stopping on validation, several seeds with the best kept.
+* `transformer_nar` / `transformer_narx` — a two-layer, four-head Transformer
+  encoder of width 32 over the same window, one token per history lag and one
+  per future command tap, read out through a learned summary token. It is there
+  to test one thing: whether *content-dependent* weighting over time helps,
+  since the MLP can already learn any fixed weighting. Everything else - lags,
+  targets, loss, splits, window sweep, seeds, scoring - is the MLP's. Fitted
+  pose-blind only, and only where PyTorch can be imported; `training.json`
+  records which. See `transformer.py`.
+* `..._q` / `..._phys` suffixes — the same model told the arm's configuration,
+  as joint angles or as the feedforward's own quantities. The bare name is the
+  pose-blind variant, so a single-pose table and the first column of a
+  multi-pose one are the same model under the same label.
 
 The training loss is mean squared error on **standardised** targets. That is
 the only sensible way to add a position increment in metres to a velocity in
@@ -229,7 +409,9 @@ the shortfall is *not* one fixed offset: expressed as a time it ranges from
 −0.2 to +4.0 ms across tones, and two runs of the same tone disagree by up to
 8.8 degrees. Measuring the same quantity from the twist and from the position
 field agrees to 1.7 degrees, so it is the timing and not the sensor. The spread
-is just under one 200 Hz command interval.
+is just under one 200 Hz command interval. That figure was measured when the
+command was published at 200 Hz; at 50 Hz one interval is 20 ms, so the same
+spread is a fraction of an interval rather than most of one.
 
 That is why `second_order_deployed_aligned` exists, refitting the delay and
 nothing else. Separating it from the dynamics says how much of the
@@ -249,10 +431,12 @@ the jitter into millimetres.
 
 | | |
 |---|---|
-| `profiles.py` | the excitation catalogue, the splits and the holdout checks |
+| `profiles.py` | the excitation catalogue, the splits, the arm poses and the holdout checks |
+| `arm_state.py` | the arm pose as the deployed feedforward expresses it |
 | `collect.launch`, `collect.py`, `run_collect.sh` | the bringup and the collector |
 | `dataset.py` | alignment, features, targets, splits, normalisation |
-| `models.py` | every competing model |
+| `models.py` | every competing model except the Transformer |
+| `transformer.py` | the Transformer, the only file that needs PyTorch |
 | `scoring.py` | the single scoring path, pooling and paired comparison |
 | `train.py` | acceptance, the identification check, the window sweep, the fits |
 | `evaluate.py` | holdout error tables |

@@ -12,6 +12,8 @@ What comes out:
   errors-by-horizon.csv  pooled over the test runs, per model and horizon.
   errors-by-holdout.csv  the same, split by which kind of holdout the run is.
   errors-by-family.csv   the same, split by waveform family.
+  errors-by-pose.csv     the same, split by the arm pose the run was driven at,
+                         when the collection has more than one.
   paired-vs-baseline.csv run-by-run differences against each task's baseline.
   worst-cases.csv        the runs where each model does worst.
   summary.json           the headline numbers, and the repeat spread that says
@@ -50,10 +52,16 @@ PARAMETER_FREE = ("stationary", "const_velocity", "second_order_deployed",
                   "second_order_deployed_anchored")
 
 
-def twins():
-    """Each `repeat` test run paired with the training run it re-drives."""
-    catalogue = profiles.catalogue()
-    signature = lambda run: (run["family"], profiles.command(run)[1].tobytes())
+def twins(poses=False):
+    """Each `repeat` test run paired with the training run it re-drives.
+
+    With several poses the pose is part of the signature: the same command at a
+    different pose is a different condition, and pairing across poses would
+    quietly turn the repeatability floor into a pose effect.
+    """
+    catalogue = profiles.pose_catalogue() if poses else profiles.catalogue()
+    signature = lambda run: (run.get("pose", ""), run["family"],
+                             profiles.command(run)[1].tobytes())
     trained = {}
     for run in catalogue:
         if run["split"] == "train":
@@ -129,9 +137,13 @@ def main():
     write_rows(out / "per-run-errors.csv", every)
 
     test = [row for row in every if row["split"] == "test"]
+    poses = sorted({run["pose"] for run in runs})
+    multipose = len(poses) > 1
     summary = dict(models=[m.name for m in fitted],
                    chosen_window=bundle["chosen_window"],
-                   horizons_ms=horizons_ms)
+                   poses=poses, horizons_ms=horizons_ms)
+    if multipose:
+        print("%d arm poses: %s" % (len(poses), ", ".join(poses)))
 
     # The repeat runs first: they set the scale for reading everything else.
     repeats = [row for row in test if row["holdout"] == "repeat"]
@@ -168,6 +180,20 @@ def main():
         by_family = scoring.pool(rows, keys=("model", "family", "horizon_ms"))
         write_rows(out / ("errors-by-family-%s.csv" % task), by_family)
 
+        # By pose. This is the table the pose study is for: a model that was
+        # never told the configuration has one number per pose and no way to
+        # have earned it, and the explicit second-order models were identified
+        # at one pose only, so their row is where that shows up.
+        by_pose = []
+        if multipose:
+            by_pose = scoring.pool(rows, keys=("model", "pose", "horizon_ms"))
+            write_rows(out / ("errors-by-pose-%s.csv" % task), by_pose)
+            for pose in sorted({r["pose"] for r in rows}):
+                subset = [r for r in by_pose if r["pose"] == pose]
+                table(subset, horizons_ms,
+                      "position RMSE at the %s pose (%d test runs)"
+                      % (pose, len({r["run"] for r in rows if r["pose"] == pose})))
+
         pairs = scoring.paired(rows, baseline)
         pair_summary = scoring.paired_summary(pairs)
         write_rows(out / ("paired-vs-baseline-%s.csv" % task), pairs)
@@ -200,15 +226,49 @@ def main():
             by_holdout={
                 "%s | %s" % (r["model"], r["holdout"]): round(r["dy_rmse_mm"], 4)
                 for r in by_holdout if r["horizon_ms"] == longest},
+            by_pose={
+                "%s | %s" % (r["model"], r["pose"]): round(r["dy_rmse_mm"], 4)
+                for r in by_pose if r["horizon_ms"] == longest},
             worst_run={r["model"]: [r["run"], round(r["dy_rmse_mm"], 4)]
                        for r in worst if r["horizon_ms"] == longest})
+
+    # The parameter-free models at every pose, over every run.
+    #
+    # The per-task tables above are test-only, and only two poses have test
+    # runs: the main pose's six holdouts and the held-out pose itself. So the
+    # thing the pose study most wants to show - that the shipped second-order
+    # model, identified at one pose, degrades away from it - cannot be read
+    # there at all, because the other training poses contribute no test rows.
+    #
+    # For a model whose parameters owe nothing to this collection, there is no
+    # such thing as an in-sample run: a training run scores it exactly as
+    # honestly as a test run. So these models, and only these, are pooled over
+    # every run of every pose. A fitted model must never appear here.
+    if multipose:
+        free = [row for row in every if row["model"] in PARAMETER_FREE]
+        by_pose_free = scoring.pool(free, keys=("model", "pose", "horizon_ms"))
+        write_rows(out / "errors-by-pose-parameter-free.csv", by_pose_free)
+        print("\n%s ==" % ("=" * 60))
+        print("== the parameter-free models at every pose, over every run.")
+        print("   These owe nothing to the collection, so a training run scores "
+              "them as\n   honestly as a test run and every pose can be compared. "
+              "The deployed\n   second-order model was identified at %s."
+              % profiles.MAIN_POSE)
+        for pose in poses:
+            subset = [r for r in by_pose_free if r["pose"] == pose]
+            table(subset, horizons_ms,
+                  "position RMSE at the %s pose (%d runs, all splits)"
+                  % (pose, len({r["run"] for r in free if r["pose"] == pose})))
+        summary["parameter_free_by_pose"] = {
+            "%s | %s" % (r["model"], r["pose"]): round(r["dy_rmse_mm"], 4)
+            for r in by_pose_free if r["horizon_ms"] == max(horizons_ms)}
 
     # How much does a score move between two runs of the *same* command? Each
     # repeat test run re-drives one training run exactly, so pairing the two
     # gives the run-to-run floor directly. Below that floor, a difference
     # between two models is not evidence of anything.
     longest = max(horizons_ms)
-    pairs = twins()
+    pairs = twins(multipose)
     lookup = {(row["model"], row["run"], row["horizon_ms"]): row for row in every}
     repeatability = []
     for test_run, train_run in sorted(pairs.items()):

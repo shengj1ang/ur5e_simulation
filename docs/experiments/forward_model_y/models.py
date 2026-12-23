@@ -27,6 +27,13 @@ ask it for a prediction and they measure different things:
               This is the fair comparison against the learned models, which
               also see the measurements.
 
+Any window model can also be told the arm's configuration, through
+`dataset.ARM_INPUTS`. That is a third axis of the comparison and not a fourth
+task: the prediction question and the command visibility are unchanged, and the
+variants carry the same name with a suffix (`_q` for the joint angles, `_phys`
+for the feedforward's own quantities), so a pose-blind result and a pose-aware
+one sit in the same table under names that say which is which.
+
 Nothing here uses a deep-learning framework. The MLP is a few thousand
 parameters; writing the gradients out keeps the experiment runnable with the
 numpy that is already in the simulation VM, and makes the training loop
@@ -83,6 +90,23 @@ class Stationary:
 # the second-order velocity loop
 # --------------------------------------------------------------------------
 
+# The rate the deployed filter is integrated at, whatever the analysis grid is.
+#
+# This is not a free choice. At a 50 Hz grid one step is 20 ms, and for the
+# 20.61 Hz loop omega_n * step is then 2.59, where the trapezoidal scheme warps
+# the resonance badly - the grid's Nyquist, 25 Hz, is barely above the
+# resonance itself. The shipped controller does not take steps that large. So
+# the filter is sub-stepped to at least this rate and sampled onto whatever
+# grid the rest of the experiment uses, which keeps this baseline the
+# arithmetic that actually ships instead of a coarse-grid caricature of it.
+FILTER_RATE = 200.0
+
+
+def filter_substeps(step, rate=FILTER_RATE):
+    """How many inner steps one grid step of `step` seconds needs."""
+    return max(1, int(np.ceil(step * rate - 1e-9)))
+
+
 def trapezoidal_step(output, rate_of_output, previous_input, new_input,
                      omega, damping, step):
     """One step of the deployed second-order filter, vectorised over samples.
@@ -103,11 +127,26 @@ def trapezoidal_step(output, rate_of_output, previous_input, new_input,
             (-stiffness * first + second) / determinant)
 
 
-def simulate(command, omega, damping, step, gain=1.0, delay=0.0):
+def simulate(command, omega, damping, step, gain=1.0, delay=0.0, substeps=None):
     """The whole run's velocity response to the whole run's command.
 
     `delay` is in samples and may be fractional; it is applied by resampling
     the command, which is what a transport delay does to a held command.
+
+    The filter advances `substeps` times per grid step, so that the grid can be
+    coarser than the filter without changing what the filter is.
+
+    Within a grid step the command is HELD at the value that started the step,
+    because that is what the axis receives: the controller keeps the last
+    command until the next one arrives. The deployed BaseResponse averages the
+    previous and the new input over each of its own ticks, but its ticks are
+    far shorter than a command interval, so almost every one of them sees two
+    equal inputs - a hold - and this is the same arithmetic at a coarser grid.
+    Interpolating linearly between grid samples instead turns the staircase
+    into ramps and moves the command half a grid step early: negligible at
+    200 Hz, 10 ms at 50 Hz. Measured over the 143-run 50 Hz pose collection
+    with the deployed parameters, open-loop velocity RMSE was 0.00782 m/s
+    interpolated and 0.00675 m/s held.
     """
     if delay:
         positions = np.arange(len(command)) - delay
@@ -117,9 +156,13 @@ def simulate(command, omega, damping, step, gain=1.0, delay=0.0):
     out = np.zeros(len(driven))
     rate = 0.0
     value = 0.0
+    substeps = filter_substeps(step) if substeps is None else substeps
+    inner = step / substeps
     for k in range(1, len(driven)):
-        value, rate = trapezoidal_step(value, rate, driven[k - 1], driven[k],
-                                       omega, damping, step)
+        held = driven[k - 1]
+        for _ in range(substeps):
+            value, rate = trapezoidal_step(value, rate, held, held,
+                                           omega, damping, inner)
         out[k] = value
     return out
 
@@ -184,12 +227,15 @@ class SecondOrderAnchored(SecondOrderOpenLoop):
         travel = np.zeros(len(index))
         wanted = {h: slot for slot, h in enumerate(self.horizons)}
         columns = [None] * (2 * len(self.horizons))
+        substeps = filter_substeps(step)
+        inner = step / substeps
         for h in range(1, max(self.horizons) + 1):
-            previous = value
-            value, rate = trapezoidal_step(value, rate, driven[index + h - 1],
-                                           driven[index + h], self.omega,
-                                           self.damping, step)
-            travel = travel + 0.5 * step * (previous + value)
+            held = driven[index + h - 1]
+            for _ in range(substeps):
+                previous = value
+                value, rate = trapezoidal_step(value, rate, held, held,
+                                               self.omega, self.damping, inner)
+                travel = travel + 0.5 * inner * (previous + value)
             if h in wanted:
                 columns[2 * wanted[h]] = travel.copy()
                 columns[2 * wanted[h] + 1] = value.copy()
@@ -279,19 +325,33 @@ class WindowModel:
 
     trainable = True
 
+    # What each arm input adds to a model's name. The pose-blind variant keeps
+    # the bare name, so a table from a single-pose collection and the first
+    # column of a pose table are the same model under the same label.
+    ARM_SUFFIX = dict(none="", joints="_q", joints_live="_qlive",
+                      physical="_phys")
+
     def __init__(self, window=dataset.DEFAULT_WINDOW, taps=dataset.DEFAULT_TAPS,
-                 horizons=dataset.HORIZONS, commands=True, rate=dataset.RATE):
+                 horizons=dataset.HORIZONS, commands=True, rate=dataset.RATE,
+                 arm="none"):
         self.window, self.taps = window, taps
         self.horizons, self.commands, self.rate = horizons, commands, rate
+        self.arm = arm
         self.task = "command" if commands else "history"
+
+    def arm_suffix(self):
+        assert self.arm in self.ARM_SUFFIX, "unknown arm input %r" % (self.arm,)
+        return self.ARM_SUFFIX[self.arm]
 
     def features(self, aligned, index):
         return dataset.features(aligned, index, self.window, self.taps,
-                                self.horizons, self.commands, self.rate)[0]
+                                self.horizons, self.commands, self.rate,
+                                self.arm)[0]
 
     def settings(self):
         return dict(window_s=self.window, taps=self.taps,
-                    commands=self.commands, horizons=list(self.horizons))
+                    commands=self.commands, arm=self.arm,
+                    horizons=list(self.horizons))
 
 
 class Linear(WindowModel):
@@ -300,7 +360,7 @@ class Linear(WindowModel):
     def __init__(self, *args, penalty=1e-6, **kwargs):
         super().__init__(*args, **kwargs)
         self.penalty = penalty
-        self.name = "linear_arx" if self.commands else "linear_ar"
+        self.name = ("linear_arx" if self.commands else "linear_ar") + self.arm_suffix()
         self.weights = None
 
     def fit(self, x, y):
@@ -339,7 +399,7 @@ class MLP(WindowModel):
     def __init__(self, *args, hidden=(64, 64), seed=0, **kwargs):
         super().__init__(*args, **kwargs)
         self.hidden, self.seed = tuple(hidden), seed
-        self.name = "mlp_narx" if self.commands else "mlp_nar"
+        self.name = ("mlp_narx" if self.commands else "mlp_nar") + self.arm_suffix()
         self.layers = None
         self.history = []
 

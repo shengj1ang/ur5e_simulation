@@ -38,7 +38,18 @@ import time
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import arm_state    # noqa: E402
 import dataset      # noqa: E402
+import profiles     # noqa: E402
+
+# The Transformer needs PyTorch, which nothing else here does. Without it the
+# rest of the comparison still runs, and says plainly that this model was not
+# fitted rather than leaving it to be noticed by its absence from a table.
+try:
+    import transformer  # noqa: E402
+except ImportError as error:
+    transformer = None
+    TRANSFORMER_MISSING = str(error)
 import models       # noqa: E402
 import scoring      # noqa: E402
 
@@ -64,6 +75,33 @@ def write_rows(path, rows):
         writer.writerows(rows)
 
 
+def available_arm_inputs(runs):
+    """Which arm feature sets this collection can actually be asked for.
+
+    A collection driven at one pose can technically build every one of them,
+    and every column would be constant, so the fit would be identical to the
+    pose-blind one with a few dead inputs. That is not a comparison, so the
+    pose-aware variants are only offered when there is more than one pose.
+    """
+    poses = {run["pose"] for run in runs}
+    if len(poses) < 2:
+        print("  one arm pose (%s): the pose-aware variants are not fitted"
+              % (", ".join(sorted(poses)) or "unlabelled"))
+        return ["none"]
+    found = ["none"]
+    index = dataset.scored_index(runs[0])
+    for arm in ("joints", "physical"):
+        try:
+            dataset.features(runs[0], index[:1], arm=arm)
+        except AssertionError as why:
+            print("  arm=%s is not available: %s" % (arm, why))
+            continue
+        found.append(arm)
+    print("  %d arm poses, arm inputs compared: %s"
+          % (len(poses), ", ".join(found)))
+    return found
+
+
 def phasor(t, signal, frequency):
     """Least squares offset, drift and one tone, as a - jb."""
     omega = 2.0 * np.pi * frequency
@@ -85,7 +123,8 @@ def accept(runs, root, out):
         gaps = np.diff(run["t"])
         effort = np.max(np.abs(run["joint_effort"]))
         rows.append(dict(run=run["run"], family=run["family"], split=run["split"],
-                         holdout=run["holdout"], samples=len(run["t"]),
+                         pose=run["pose"], holdout=run["holdout"],
+                         samples=len(run["t"]),
                          seconds=float(run["t"][-1] - run["t"][0]),
                          grid_gap_max_ms=float(1000 * gaps.max()),
                          base_rate_hz=float(entry["base_rate_hz"]),
@@ -101,18 +140,58 @@ def accept(runs, root, out):
                          recentre_settled=entry["recentre_settled"]))
         if entry["aborted"]:
             problems.append("%s aborted: %s" % (run["run"], entry["aborted"]))
-        if entry["base_gap_max_ms"] > 25.0:
-            problems.append("%s has a %.0f ms gap in the ground truth"
-                            % (run["run"], entry["base_gap_max_ms"]))
+        # Three missed samples at whatever rate the ground truth was recorded
+        # at, with a 25 ms floor so a slow recording is not held to a stricter
+        # standard than a fast one.
+        allowed = max(25.0, 3000.0 / float(entry["base_rate_hz"]))
+        if entry["base_gap_max_ms"] > allowed:
+            problems.append("%s has a %.0f ms gap in the ground truth (over %.0f)"
+                            % (run["run"], entry["base_gap_max_ms"], allowed))
         if abs(run["y"][0]) > 0.02:
             problems.append("%s starts %.0f mm off centre"
                             % (run["run"], 1000 * run["y"][0]))
     write_rows(out / "acceptance.csv", rows)
 
+    # The grid the analysis runs on against the rates the data was taken at.
+    # Coarser than the recording is a resample down and is fine; finer than the
+    # recording would be inventing samples, and is not.
+    collected = float(session.get("rate_hz", dataset.RATE))
+    ground_truth = float(np.median([r["base_rate_hz"] for r in rows]))
+    if collected < dataset.RATE - 1e-9 or ground_truth < dataset.RATE - 1e-9:
+        problems.append(
+            "the analysis grid is %g Hz but the command was published at %g Hz "
+            "and the ground truth recorded at %g Hz: the grid is finer than the "
+            "data and align() would be interpolating samples that were never "
+            "measured" % (dataset.RATE, collected, ground_truth))
+    elif collected > dataset.RATE + 1e-9 or ground_truth > dataset.RATE + 1e-9:
+        print("  recorded at %g Hz command / %g Hz ground truth, analysed on the "
+              "%g Hz grid" % (collected, ground_truth, dataset.RATE))
+        print("  (a resample down, so every model sees the rate the real rig "
+              "would feed it)")
+
     efforts = np.array([row["joint_effort_peak"] for row in rows])
     print("  %d runs, %d samples, %.0f s of aligned data"
           % (len(rows), sum(r["samples"] for r in rows),
              sum(r["seconds"] for r in rows)))
+    poses = {}
+    for row in rows:
+        poses.setdefault(row["pose"], []).append(row["split"])
+    if len(poses) > 1 or any(pose for pose in poses):
+        print("  arm poses:")
+        for pose, splits in poses.items():
+            counts = {split: splits.count(split) for split in sorted(set(splits))}
+            print("    %-16s %3d runs  %s" % (pose or "unlabelled", len(splits), counts))
+        table = dataset.read_arm_poses(root)
+        missing = [pose for pose in poses if pose not in table]
+        if missing:
+            problems.append("no arm_poses.csv entry for %s" % ", ".join(missing))
+        for pose in poses:
+            entry = table.get(pose)
+            if entry and np.isfinite(entry.get("tau_per_a_y", float("nan"))):
+                print("    %-16s reach %.3f m, centre of mass (%+.3f %+.3f %+.3f), "
+                      "tau per unit a_y %.3f"
+                      % (pose, entry["reach_xy"], entry["com_x"], entry["com_y"],
+                         entry["com_z"], entry["tau_per_a_y"]))
     print("  ground truth %.1f Hz, worst gap %.1f ms; command to base motion %.1f ms"
           % (np.median([r["base_rate_hz"] for r in rows]),
              max(r["base_gap_max_ms"] for r in rows),
@@ -156,7 +235,10 @@ def reproduce_identification(runs, out):
         frequency = run["parameters"]["frequency"]
         # Steady state only: the catalogue ramps in and out over one second.
         inside = (run["t"] >= 1.5) & (run["t"] <= run["t"][-1] - 2.6)
-        if inside.sum() < 400:
+        # At least two seconds of steady state, whatever the grid rate is. A
+        # fixed sample count here would silently mean different amounts of
+        # signal at different rates, and at 50 Hz would reject every run.
+        if inside.sum() < 2.0 * dataset.RATE:
             continue
         t, u = run["t"][inside], run["u"][inside]
         command = phasor(t, u, frequency)
@@ -171,7 +253,7 @@ def reproduce_identification(runs, out):
                                     + omega_n ** 2)
         measured_phase = float(np.degrees(np.angle(response)))
         model_phase = float(np.degrees(np.angle(predicted)))
-        row = dict(run=run["run"], frequency_hz=frequency,
+        row = dict(run=run["run"], pose=run["pose"], frequency_hz=frequency,
                    command_peak=float(abs(command)),
                    measured_gain=float(abs(response)),
                    measured_phase_deg=measured_phase,
@@ -188,6 +270,10 @@ def reproduce_identification(runs, out):
             row["archive_gain"] = archive[frequency][0]
             row["archive_phase_deg"] = archive[frequency][1]
         rows.append(row)
+    assert rows, (
+        "no single-tone run had %.0f s of steady state to measure; the "
+        "identification check cannot run on this collection"
+        % (2.0 * dataset.RATE / dataset.RATE))
     rows.sort(key=lambda row: (row["frequency_hz"], -row["command_peak"]))
     write_rows(out / "frequency-response.csv", rows)
 
@@ -203,31 +289,55 @@ def reproduce_identification(runs, out):
                  if "archive_phase_deg" in row else "-",
                  row["phase_from_position_deg"], row["implied_lead_ms"]))
 
-    gain_gap = max(abs(r["measured_gain"] - r["deployed_gain"]) for r in rows)
+    # The archive and the deployed model were both identified at the main pose,
+    # so that is the only pose whose disagreement with them means what the
+    # single-pose version of this check meant. Pooling the poses here would
+    # report a pose effect as a worse reproduction of the archive.
+    main = [r for r in rows if r["pose"] in ("", profiles.MAIN_POSE)] or rows
+    gain_gap = max(abs(r["measured_gain"] - r["deployed_gain"]) for r in main)
     phase_gap = max(abs(r["measured_phase_deg"] - r["deployed_phase_deg"])
-                    for r in rows)
+                    for r in main)
     cross = max(abs(r["measured_phase_deg"] - r["phase_from_position_deg"])
-                for r in rows)
-    leads = np.array([r["implied_lead_ms"] for r in rows])
+                for r in main)
+    leads = np.array([r["implied_lead_ms"] for r in main])
     # Two runs of the same tone at different amplitudes should give the same
-    # phase. Where they do not, the spread is timing, not the plant.
+    # phase. Where they do not, the spread is timing, not the plant - but only
+    # within one pose. The same tone at two poses is two plants, and grouping
+    # those together would read a real difference as jitter.
     spreads = {}
     for row in rows:
-        spreads.setdefault(row["frequency_hz"], []).append(row["measured_phase_deg"])
+        spreads.setdefault((row["pose"], row["frequency_hz"]), []).append(
+            row["measured_phase_deg"])
     jitter = max((max(v) - min(v)) for v in spreads.values() if len(v) > 1)
+
+    poses = sorted({r["pose"] for r in rows})
+    if len(poses) > 1:
+        print("\n    per pose, against the model identified at %s:" % profiles.MAIN_POSE)
+        print("      %-16s %6s %10s %10s" % ("pose", "tones", "worst gain", "worst phase"))
+        for pose in poses:
+            here = [r for r in rows if r["pose"] == pose]
+            print("      %-16s %6d %10.5f %10.2f"
+                  % (pose or "unlabelled", len(here),
+                     max(abs(r["measured_gain"] - r["deployed_gain"]) for r in here),
+                     max(abs(r["measured_phase_deg"] - r["deployed_phase_deg"])
+                         for r in here)))
+        print("      a pose that disagrees more than %s does is a different plant,"
+              % profiles.MAIN_POSE)
+        print("      which is what the pose study is about; the lines below are %s"
+              % profiles.MAIN_POSE)
     print("\n    gain:  worst disagreement with the deployed model %.5f (%.1f %%)"
           % (gain_gap, 100 * gain_gap))
     print("    phase: worst disagreement %.2f deg; implied lead over the model "
           "%.2f to %.2f ms, not one offset" % (phase_gap, leads.min(), leads.max()))
     print("    the two derivations agree to %.2f deg, so this is not sensor noise;"
           % cross)
-    print("    two amplitudes at one frequency disagree by up to %.2f deg, so a"
+    print("    two amplitudes at one frequency and pose disagree by up to %.2f deg, so a"
           % jitter)
     print("    few ms of run-to-run command timing jitter is in the data.")
     return rows
 
 
-def window_sweep(runs, out, quick):
+def window_sweep(runs, out, quick, arm_inputs=("none",), transformer_epochs=40):
     """Pick the history window on validation, for each task separately.
 
     The sweep uses a slightly smaller network and fewer epochs than the final
@@ -235,6 +345,12 @@ def window_sweep(runs, out, quick):
     coarser choice than the last few percent of a loss curve, and the linear
     model is swept alongside at full strength as a check that the ordering is
     not an artefact of the network's size.
+
+    Each arm input is swept as its own model, because being told the pose can
+    change how much history is worth keeping: a model that cannot know the
+    configuration has to infer what it can from a longer stretch of motion,
+    which is the kind of difference that would otherwise be hidden by handing
+    every variant the pose-blind model's window.
     """
     rows = []
     for commands in (False, True):
@@ -245,21 +361,31 @@ def window_sweep(runs, out, quick):
             train = dataset.assemble(runs, "train", **built)
             validate = dataset.assemble(runs, "val", **built)
 
-            linear = models.Linear(**built).fit(train["x"], train["y"])
-            network = models.MLP(hidden=(48, 48), seed=0, **built).fit(
-                train["x"], train["y"], validation=(validate["x"], validate["y"]),
-                epochs=25 if quick else 70, patience=15, verbose=False)
+            swept = [models.Linear(**built).fit(train["x"], train["y"])]
+            for arm in arm_inputs:
+                shaped = dict(built, arm=arm)
+                rows_in = dataset.assemble(runs, "train", **shaped)
+                rows_val = dataset.assemble(runs, "val", **shaped)
+                swept.append(models.MLP(hidden=(48, 48), seed=0, **shaped).fit(
+                    rows_in["x"], rows_in["y"],
+                    validation=(rows_val["x"], rows_val["y"]),
+                    epochs=25 if quick else 70, patience=15, verbose=False))
+            if transformer is not None:
+                swept.append(transformer.Transformer(seed=0, **built).fit(
+                    train["x"], train["y"], validation=(validate["x"], validate["y"]),
+                    epochs=8 if quick else transformer_epochs, patience=10,
+                    verbose=False))
 
-            for model in (linear, network):
+            for model in swept:
                 scores = scoring.score(model, runs, splits=("val",))
                 pooled = scoring.pool(scores)
                 for entry in pooled:
                     rows.append(dict(task=task, window_s=window,
-                                     model=model.name,
+                                     model=model.name, arm=model.arm,
                                      horizon_ms=entry["horizon_ms"],
                                      dy_rmse_mm=entry["dy_rmse_mm"],
                                      vy_rmse=entry["vy_rmse"],
-                                     features=train["x"].shape[1]))
+                                     features=len(model.x_scaler.mean)))
                 worst = max(e["horizon_ms"] for e in pooled)
                 final = [e for e in pooled if e["horizon_ms"] == worst][0]
                 print("    %-14s window %4.2f s  %-10s  200 ms position RMSE %7.3f mm"
@@ -290,6 +416,9 @@ def main():
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--epochs", type=int, default=300)
+    parser.add_argument("--transformer-epochs", type=int, default=120,
+                        help="cap for the final Transformer fits; early stopping "
+                             "on validation usually ends them sooner")
     args = parser.parse_args()
 
     out = Path(args.out)
@@ -305,8 +434,15 @@ def main():
     print("\n== 2. reproducing the existing Y-axis identification ==")
     response = reproduce_identification(runs, out)
 
+    at_main = [r for r in response
+               if r["pose"] in ("", profiles.MAIN_POSE)] or response
+
     print("\n== 3. choosing the history window on validation ==")
-    chosen, sweep = window_sweep(runs, out, args.quick)
+    arm_inputs = available_arm_inputs(runs)
+    if transformer is None:
+        print("\n  transformer: PyTorch is not importable here (%s), so the "
+              "Transformer is NOT fitted" % TRANSFORMER_MISSING)
+    chosen, sweep = window_sweep(runs, out, args.quick, arm_inputs)
 
     print("\n== 4. fitting the second-order velocity loop ==")
     training = [run for run in runs if run["split"] == "train"]
@@ -343,7 +479,7 @@ def main():
     for commands in (False, True):
         task = "known command" if commands else "history only"
         linear_name = "linear_arx" if commands else "linear_ar"
-        network_name = "mlp_narx" if commands else "mlp_nar"
+        network_base = "mlp_narx" if commands else "mlp_nar"
 
         settings = dict(window=chosen[linear_name], taps=dataset.DEFAULT_TAPS,
                         commands=commands)
@@ -357,38 +493,77 @@ def main():
         with (out / ("model_%s.json" % linear.name)).open("w") as stream:
             json.dump(linear.state(), stream)
 
-        settings = dict(window=chosen[network_name], taps=dataset.DEFAULT_TAPS,
-                        commands=commands)
-        built[network_name] = dict(settings)
-        train = dataset.assemble(runs, "train", **settings)
-        validate = dataset.assemble(runs, "val", **settings)
-        print("  %s, %s: window %.2f s, %d features, %d training rows, "
-              "%d validation rows"
-              % (task, network_name, settings["window"], train["x"].shape[1],
-                 len(train["x"]), len(validate["x"])))
+        # One network per arm input: the same architecture, the same seeds and
+        # the same runs, differing only in whether the arm's configuration is
+        # among the inputs and in what form. That is the comparison, so nothing
+        # else about them may differ.
+        for arm in arm_inputs:
+            network_name = network_base + models.WindowModel.ARM_SUFFIX[arm]
+            settings = dict(window=chosen[network_name], taps=dataset.DEFAULT_TAPS,
+                            commands=commands, arm=arm)
+            built[network_name] = dict(settings)
+            train = dataset.assemble(runs, "train", **settings)
+            validate = dataset.assemble(runs, "val", **settings)
+            print("  %s, %s: window %.2f s, %d features, %d training rows, "
+                  "%d validation rows"
+                  % (task, network_name, settings["window"], train["x"].shape[1],
+                     len(train["x"]), len(validate["x"])))
 
-        best = None
-        for seed in range(args.seeds):
-            network = models.MLP(hidden=(64, 64), seed=seed, **settings)
-            print("    %s seed %d" % (network.name, seed))
-            network.fit(train["x"], train["y"],
-                        validation=(validate["x"], validate["y"]),
-                        epochs=30 if args.quick else args.epochs,
-                        patience=30, verbose=True)
-            for entry in network.history:
-                histories.append(dict(model=network.name, seed=seed, **entry))
-            final = network.history[-1]
-            print("      %d parameters, checkpoint at epoch %d, validation loss %.6f"
-                  % (network.parameters(), network.checkpoint,
-                     min(e["val_loss"] for e in network.history)))
-            score = min(e["val_loss"] for e in network.history)
-            if best is None or score < best[0]:
-                best = (score, network, seed)
-        _, network, seed = best
-        print("    keeping seed %d" % seed)
-        fitted.append(network)
-        with (out / ("model_%s.json" % network.name)).open("w") as stream:
-            json.dump(dict(chosen_seed=seed, **network.state()), stream)
+            best = None
+            for seed in range(args.seeds):
+                network = models.MLP(hidden=(64, 64), seed=seed, **settings)
+                print("    %s seed %d" % (network.name, seed))
+                network.fit(train["x"], train["y"],
+                            validation=(validate["x"], validate["y"]),
+                            epochs=30 if args.quick else args.epochs,
+                            patience=30, verbose=True)
+                for entry in network.history:
+                    histories.append(dict(model=network.name, arm=arm, seed=seed,
+                                          **entry))
+                print("      %d parameters, checkpoint at epoch %d, validation loss %.6f"
+                      % (network.parameters(), network.checkpoint,
+                         min(e["val_loss"] for e in network.history)))
+                score = min(e["val_loss"] for e in network.history)
+                if best is None or score < best[0]:
+                    best = (score, network, seed)
+            _, network, seed = best
+            print("    keeping seed %d" % seed)
+            fitted.append(network)
+            with (out / ("model_%s.json" % network.name)).open("w") as stream:
+                json.dump(dict(chosen_seed=seed, **network.state()), stream)
+
+        # The Transformer: the same lags, targets, splits and seeds as the
+        # pose-blind MLP, with its own window chosen on validation the same way.
+        if transformer is not None:
+            name = "transformer_narx" if commands else "transformer_nar"
+            settings = dict(window=chosen[name], taps=dataset.DEFAULT_TAPS,
+                            commands=commands)
+            built[name] = dict(settings)
+            train = dataset.assemble(runs, "train", **settings)
+            validate = dataset.assemble(runs, "val", **settings)
+            print("  %s, %s: window %.2f s, %d training rows"
+                  % (task, name, settings["window"], len(train["x"])))
+            best = None
+            for seed in range(args.seeds):
+                network = transformer.Transformer(seed=seed, **settings)
+                print("    %s seed %d" % (network.name, seed))
+                network.fit(train["x"], train["y"],
+                            validation=(validate["x"], validate["y"]),
+                            epochs=10 if args.quick else args.transformer_epochs,
+                            patience=30, verbose=True)
+                for entry in network.history:
+                    histories.append(dict(model=network.name, arm="none",
+                                          seed=seed, **entry))
+                score = min(e["val_loss"] for e in network.history)
+                print("      %d parameters, checkpoint at epoch %d, validation loss %.6f"
+                      % (network.parameters(), network.checkpoint, score))
+                if best is None or score < best[0]:
+                    best = (score, network, seed)
+            _, network, seed = best
+            print("    keeping seed %d" % seed)
+            fitted.append(network)
+            with (out / ("model_%s.json" % network.name)).open("w") as stream:
+                json.dump(dict(chosen_seed=seed, **network.state()), stream)
     write_rows(out / "loss-history.csv", histories)
 
     # The fitted objects themselves, so that scoring and plotting do not have
@@ -402,6 +577,12 @@ def main():
         json.dump(dict(
             collection=str(Path(args.collection).resolve()),
             runs=len(runs), seeds=args.seeds, quick=args.quick,
+            poses=sorted({run["pose"] for run in runs}),
+            arm_inputs=arm_inputs,
+            transformer=("fitted, torch %s" % transformer.torch.__version__
+                         if transformer is not None
+                         else "not fitted: %s" % TRANSFORMER_MISSING),
+            physical_features=list(arm_state.PHYSICAL_FEATURES),
             horizons_ms=list(dataset.HORIZONS_MS),
             windows_compared=list(dataset.WINDOWS_S),
             chosen_window=chosen, taps=dataset.DEFAULT_TAPS,
@@ -409,13 +590,16 @@ def main():
             models=[m.name for m in fitted],
             second_order=fits, effort_available=acceptance["effort_available"],
             problems=acceptance["problems"],
+            # Against the archive and the deployed model, which were both
+            # identified at the main pose. Other poses are in
+            # frequency-response.csv with their own pose column.
             worst_gain_disagreement=max(
-                abs(r["measured_gain"] - r["deployed_gain"]) for r in response),
+                abs(r["measured_gain"] - r["deployed_gain"]) for r in at_main),
             worst_phase_disagreement_deg=max(
                 abs(r["measured_phase_deg"] - r["deployed_phase_deg"])
-                for r in response),
-            implied_lead_ms=[min(r["implied_lead_ms"] for r in response),
-                             max(r["implied_lead_ms"] for r in response)],
+                for r in at_main),
+            implied_lead_ms=[min(r["implied_lead_ms"] for r in at_main),
+                             max(r["implied_lead_ms"] for r in at_main)],
             seconds=time.time() - started), stream, indent=2, sort_keys=True)
     print("\nfitted %d models in %.0f s; states and curves in %s"
           % (len(fitted), time.time() - started, out))

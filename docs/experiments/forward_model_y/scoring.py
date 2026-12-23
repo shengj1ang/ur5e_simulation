@@ -42,6 +42,7 @@ def score_run(model, aligned, horizons=dataset.HORIZONS):
         rows.append(dict(
             model=model.name, task=model.task, run=aligned["run"],
             family=aligned["family"], split=aligned["split"],
+            pose=aligned.get("pose", ""), arm=getattr(model, "arm", "none"),
             holdout=aligned["holdout"], horizon_ms=1000 * h / dataset.RATE,
             samples=len(index),
             dy_rmse_mm=float(np.sqrt(np.mean(position[:, slot] ** 2))),
