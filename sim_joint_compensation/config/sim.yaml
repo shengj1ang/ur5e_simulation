@@ -1,0 +1,27 @@
+# Gazebo. Topics are remapped in launch/joint_compensation.launch.
+joints: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]
+root_link: base_link
+tip_link: ee_link
+rate_hz: 50
+
+# Frame of the odometry twist. p3d reports it in world; a node following
+# REP 105 reports it in the child frame, which is "body".
+base_twist_frame: world
+
+# How far ahead of now the base is predicted, to cover the delay from a command
+# to the arm's motion. 0.02 is the best value that is also stable here; see
+# real.yaml for what happens above it.
+lead_s: 0.02
+
+# Three periods without a base or joint sample stops the compensation.
+stale_s: 0.06
+
+joint_min: [-3.0, -3.0, -3.0, -3.0, -3.0, -3.0]
+joint_max: [3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+max_joint_speed: 1.5            # rad/s, any joint
+max_joint_residual: 0.025       # rad, what a learned residual may add
+max_following_error: 0.2        # rad, target against measurement
+max_servo_offset: 0.05          # rad, static servo sag accepted when enabling
+max_base_acceleration: 10.0     # m/s^2, bound on what a predictor may claim
+sigma_min: 0.05                 # Jacobian singular value where damping starts
+max_damping: 0.2

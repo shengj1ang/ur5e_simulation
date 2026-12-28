@@ -1,0 +1,23 @@
+<launch>
+  <!-- The compensation node only; the robot and its trajectory controller have
+       to be up already. It starts disabled:
+         rosservice call /joint_compensator/enable "data: true" -->
+  <arg name="real" default="false"/>
+  <arg name="predictor" default="extrapolate" doc="extrapolate or base_forward"/>
+  <arg name="lead_s" default="" doc="overrides the config file's lead_s"/>
+  <arg name="model" default="$(find sim_joint_compensation)/config/models/base_forward_y_50hz.json"/>
+  <arg name="controller" default="$(eval '/scaled_pos_joint_traj_controller' if arg('real') else '/arm_joint_controller')"/>
+  <arg name="base_odom" default="/base_pose_ground_truth"/>
+
+  <node pkg="sim_joint_compensation" type="joint_compensator_node.py" name="joint_compensator" output="screen">
+    <rosparam file="$(find sim_joint_compensation)/config/sim.yaml" command="load"/>
+    <rosparam file="$(find sim_joint_compensation)/config/real.yaml" command="load" if="$(arg real)"/>
+    <param name="lead_s" value="$(arg lead_s)" if="$(eval arg('lead_s') != '')"/>
+    <param name="predictor" value="$(arg predictor)"/>
+    <param name="model" value="$(arg model)"/>
+    <remap from="~base_odom" to="$(arg base_odom)"/>
+    <remap from="~joint_states" to="/joint_states"/>
+    <remap from="~controller_state" to="$(arg controller)/state"/>
+    <remap from="~command" to="$(arg controller)/command"/>
+  </node>
+</launch>
