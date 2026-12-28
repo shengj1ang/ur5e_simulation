@@ -1,0 +1,7 @@
+# Real UR5e. NOT TESTED ON HARDWARE. Loaded on top of sim.yaml.
+# Deliberately slow for the first runs. Narrow joint_min/joint_max to what the
+# cell allows, and keep them inside the limits set in the UR control box.
+max_linear_speed: 0.25
+max_angular_speed: 0.5
+max_joint_speed: 0.5
+limit_slowdown_s: 0.5

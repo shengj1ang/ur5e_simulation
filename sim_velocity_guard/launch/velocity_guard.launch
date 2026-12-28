@@ -1,0 +1,19 @@
+<launch>
+  <!-- Point the commanding node at the guard instead of the controller:
+         roslaunch sim_pid_control pid_controller.launch CMD_TOPIC_ARM:=/velocity_guard/command
+       It passes nothing until: rosservice call /velocity_guard/enable "data: true" -->
+  <arg name="real" default="false"/>
+  <arg name="controller" default="$(eval 'sim_cartesian_velocity_controller' if arg('real') else 'sim_cartesian_velocity_controller_sim')"/>
+  <arg name="hold_controller" default="$(eval 'scaled_pos_joint_traj_controller' if arg('real') else 'arm_joint_controller')"
+       doc="takes over after a fault; has to be loaded already. Empty: only send zero velocity"/>
+
+  <!-- respawn: a guard that died comes back disabled and sends zero velocity. -->
+  <node pkg="sim_velocity_guard" type="velocity_guard_node.py" name="velocity_guard" output="screen" respawn="true">
+    <rosparam file="$(find sim_velocity_guard)/config/sim.yaml" command="load"/>
+    <rosparam file="$(find sim_velocity_guard)/config/real.yaml" command="load" if="$(arg real)"/>
+    <param name="controller" value="$(arg controller)"/>
+    <param name="hold_controller" value="$(arg hold_controller)"/>
+    <remap from="~output" to="/$(arg controller)/command_cart_vel"/>
+    <remap from="~joint_states" to="/joint_states"/>
+  </node>
+</launch>
