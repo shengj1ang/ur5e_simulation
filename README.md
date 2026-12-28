@@ -28,6 +28,26 @@ the `...Sim` variant integrates the twist and commands a `PositionJointInterface
 instead. That is why every simulation config refers to
 `sim_cartesian_velocity_controller_sim`.
 
+> ### ⚠️ Do not refactor the low-level code
+>
+> `sim_control/` is the upstream original (commit `fe0886c`), restored byte for
+> byte on 2026-12-28.
+>
+> * **Do not refactor, migrate or tidy up that directory** — the controller
+>   plugin, the PID and admittance nodes, or their configuration.
+> * **New features go on top**: a separate package or node that connects through
+>   the existing topics and stock controllers. [§4.4](#44-joint-space-compensation)
+>   is the pattern.
+> * **If the low level really has to change**, say which files and why it cannot
+>   be done above, get agreement first, and keep the change minimal.
+>
+> An earlier refactor wrote the inertial feedforward, the dynamics model and the
+> learned residual into the controller plugin: 30 files and over 5000 lines, with
+> a feedforward that existed only in the simulated controller and so could not
+> reach the real arm. That version is kept at commit `ac56323`. The experiment
+> scripts in `docs/` that depend on it need that commit checked out; their
+> recorded data is unaffected.
+
 ---
 
 ## 1. Verified environment
@@ -65,6 +85,10 @@ sim_control/
   sim_admittance_control          admittance controller node + parameters
   sim_pid_control                 Cartesian PID controller node + gains
   sim_general_control             servo/teleop configs (rqt, spacenav)
+sim_joint_compensation/           joint-space base-motion compensation; where learned
+                                  methods plug in (§4.4)
+sim_velocity_guard/               timeout, speed and joint limits for Cartesian velocity
+                                  commands (§4.6)
 sim_planning/
   sim_moveit_config     MoveIt config: SRDF, kinematics, controller lists, move_group
   sim_general_planning  MoveIt demo nodes (general_arm_planning, x_arm_planning,
@@ -274,517 +298,191 @@ Topics:
 |---|---|---|
 | `/sim_cartesian_velocity_controller_sim/command_cart_vel` | in | commanded end-effector twist |
 | `/sim_cartesian_velocity_controller_sim/ee_state` | out | current end-effector state |
-| `/sim_cartesian_dynamics_controller/ee_dynamics` | out | operational-space inertia, Coriolis and gravity (§4.4) |
 | `/ft_sensor/data` | in | external wrench for the admittance controller |
 
 The kinematic chain used by the plugin is `base_link` → `ee_link` at 125 Hz
 (`sim_vel_controller.yaml` in each control package).
 
-### 4.4 Operational-space dynamics
+**Limits of the original controllers:**
 
-`sim_cartesian_dynamics_controller` publishes the arm's task-space dynamics so
-that a controller can feed the model forward instead of only reacting to error.
-It reads the joint states and nothing else, so it claims no joint and runs
-alongside whichever controller is driving the arm:
+* Use them only with `joint_pid_gains:=false`, the bringup's default. The
+  simulated variant re-integrates from the measured position every cycle and has
+  no setpoint of its own. On servo joints the arm collapses even with the PID
+  node running: the end effector was measured more than 60 mm off.
+* Keep the PID or admittance node running in the default mode too. With nobody
+  commanding, the end effector was measured sinking at about 8.5 mm/s.
+* The hardware variant, `CartesianVelocityController`, has **no command timeout
+  and no joint limit check**: if the commanding node exits or the network drops,
+  the arm keeps moving at the last twist it received. Always put the guard from
+  [§4.6](#46-safety-limits) in front of it, and set the safety limits in the UR
+  control box.
+* The IK is undamped. Do not start near a singularity, which includes the fully
+  extended pose the bringup leaves the arm in.
 
-```bash
-rosrun controller_manager controller_manager spawn sim_cartesian_dynamics_controller
-rostopic echo /sim_cartesian_dynamics_controller/ee_dynamics
+### 4.4 Joint-space compensation
+
+`sim_joint_compensation` holds the end effector still in the world while the
+base moves. It is a 50 Hz node above the controllers: it reads the base odometry
+and the joint angles, works out joint targets, and sends them as a
+`JointTrajectory` to the stock trajectory controller. It changes no controller
+and does not go through the Cartesian velocity controller.
+
+```
+base odometry ─┐
+joint angles ──┴─> predictor ─> one IK step per cycle + joint residual ─> trajectory controller ─> arm
 ```
 
-Each message carries, at the configuration it is stamped for,
+Usage, with a bringup running and the arm moved to a well-conditioned pose such
+as `init`:
 
-| Field | Meaning |
+```bash
+roslaunch sim_joint_compensation joint_compensation.launch
+rosservice call /joint_compensator/enable "data: true"    # holds the present tool pose
+rosservice call /joint_compensator/enable "data: false"
+```
+
+| Topic (under `/joint_compensator/`) | Content |
 |---|---|
-| `inertia` | Λ = (J M⁻¹ Jᵀ)⁻¹, the inertia the arm presents at the end effector |
-| `inertia_inv` | J M⁻¹ Jᵀ, which stays finite at a singularity where Λ does not |
-| `coriolis` | μ = Λ (J M⁻¹ C q̇ − J̇ q̇) |
-| `gravity` | p = Λ J M⁻¹ G, the wrench that holds the arm up |
-| `jacobian_sigma_min`, `inertia_rank`, `valid` | whether the numbers mean anything here |
+| `status` | `enabled`, `disabled` or `fault: reason` |
+| `nominal`, `residual` | the joint target from the kinematics, and the joint residual a learned method added |
 
-so that `F = inertia · ẍ_desired + coriolis + gravity`.
+**Plugging in a learned method.** Subclass `Predictor` in `predictors.py`,
+implement `step(history, lead)`, add it to `PREDICTORS`, and select it with
+`predictor:=name`. A predictor can return two things: how far the base will have
+moved `lead` seconds from now, and a joint residual (clipped to ±0.025 rad). It
+never touches ROS or a controller, and an invalid output falls back to
+extrapolation. There are two so far: `extrapolate` (the base keeps its present
+velocity; the default) and `base_forward` (the Y-axis base forward model trained
+earlier, with the other axes extrapolated). No joint residual model has been
+trained yet.
 
-Three things are worth knowing before using it.
+**Protection.** Compensation stops when base or joint data is more than 0.06 s
+old, the following error is too large, or a joint target leaves its limits. The
+arm stays at its last target and compensation resumes only after another enable.
 
-**It is a model of the simulation, not of a UR5e.** The quantities come from
-the same URDF Gazebo integrates, so they match the simulated plant exactly.
-That description's link masses are the manufacturer's, but its inertia tensors
-are cylinder approximations.
+**Results in simulation.** End-effector position error in the world, RMS, mm:
 
-**It includes what is bolted to the end effector.** KDL's chain stops at
-`ee_link` and carries none of the 0.767 kg of coupler, gripper and camera that
-hang off it. Measured at the SRDF `init` pose, folding that in changes the
-gravity torque at `shoulder_lift` from 14.645 Nm to 18.848 Nm (+29 %), the
-apparent mass at the end effector from 3.40/4.14/7.76 kg to 4.16/4.91/8.52 kg,
-and the gravity wrench from 36.9 N to 44.4 N. The controller walks the URDF
-subtree past the tip and folds it in; `include_tip_payload: false` turns that
-off.
+| Disturbance (along Y, 8 s) | Joints locked | Original PID | `extrapolate` | `base_forward` |
+|---|---|---|---|---|
+| 1 Hz | 22.1 | 17.2 | 0.65 (0.50–0.92) | 0.67 (0.39–0.92) |
+| 3 Hz | 7.4 | 4.1 | 1.26 (0.99–1.59) | 0.90 (0.74–1.20) |
+| mixed | 14.4 | 11.0 | 0.60 (0.58–0.62) | 0.58 (0.51–0.68) |
 
-**Λ does not exist at a singularity, and the arm starts at one.** At the spawn
-pose J M⁻¹ Jᵀ is rank 5 and the message comes out with `valid: false`, a
-`jacobian_sigma_min` of 0.00000 and an `inertia` that is the rank-5
-pseudo-inverse — finite, plausible-looking and not the operational-space
-inertia. Check `valid` and fall back to whatever you did without a model.
-At a well-conditioned pose `inertia · inertia_inv` differs from the identity by
-3e-14 and Λ is symmetric to 6e-16.
+The last two columns use `lead_s` 0.02 and are means of three runs (minimum and
+maximum in brackets); the first two are single runs. The original PID can only be
+tested on kinematic joints and the other three columns are on servo joints, so
+it is not a strictly like-for-like comparison; `extrapolate` on kinematic joints
+gave 1.02 / 1.32 / 0.80 in a single run.
 
-**Using it as a feedforward.** `sim_pid_control` subscribes to this topic and
-forms, in the operational-space way,
+* The learned base model has no clear advantage yet: the ranges overlap. It may
+  be slightly better at 3 Hz, but three runs do not settle it.
+* **Do not raise `lead_s` freely.** The arm's reaction moves the base, and
+  predicting further ahead amplifies that. On servo joints with no disturbance at
+  all, `extrapolate` was stable at 0.03 and oscillated by itself at 0.05;
+  `base_forward` was stable at 0.02 and oscillated at 0.03.
+* With the node killed in the middle of the 1 Hz disturbance, the arm stopped at
+  its last target and did not move on.
 
-```
-F = Λ · a_ff + μ + p
-```
-
-with `a_ff` the acceleration the arm has to produce at the end effector to leave
-it where it is while the gantry moves its base — minus the base acceleration
-carried to the end effector, the same signal `N_d` acts on. The arm is commanded
-in velocity, so each wrench enters the command as the motion it would produce
-through a chosen compliance: `A_inertia`, `A_coriolis` and `A_gravity` in
-`pid_params.yaml`, 6×6 admittances in (m/s)/N and (rad/s)/(N·m), one per term so
-each can be switched on by itself.
-
-All three are zero by default, which reproduces the law exactly as it was. The
-plant does have dynamics now (§6), so that is no longer because there is nothing
-to correct; it is because `a_ff` is the base acceleration and the gantry is held
-still, so the inertia term has no signal to act on until something drives those
-axes — which their raised effort limits now make possible. The gravity term is a
-constant that the outer loop already nulls to 2 um. The path is verified end to
-end — with `A_gravity` set to
-1e-4·I, the measured `p` of 44.442 N in z predicts a steady offset of
-44.442 × 1e-4 / `K_p`(z) 7.70 = 0.577 mm, and the arm settles 0.577 mm high in z
-on every sample. With the dynamics forced invalid the term is dropped and the
-offset goes back to 0.006 mm, with a throttled warning.
-
-**What it does against a real base disturbance.** The arm is mounted on the
-gantry, so moving the gantry moves the arm's base while the arm holds its end
-effector somewhere. That is the disturbance `N_p` and `N_d` are written against,
-and `gantry_disturbance.launch` produces it on purpose:
+To reproduce (`sim_test.launch` starts a headless Gazebo):
 
 ```bash
-roslaunch sim_bringup gantry_disturbance.launch axis:=y amplitude:=0.02 frequency:=1.0
+roslaunch sim_joint_compensation sim_test.launch
+rosrun sim_joint_compensation evaluate_hold.py /tmp/hold --methods locked,extrapolate:0.02,base_forward:0.02
 ```
 
-The random-phase multisine experiments support combined XYZ translation and
-an optional six-axis base. See the [six-axis disturbance guide](docs/experiments/multisine_xyz/six_dof.md)
-for configuration, reference frames and verification commands.
-
-It loads a velocity controller for the four gantry axes — nothing else in this
-repository drives them — and drives one sinusoidally, ramped in and out. The
-quantity to watch is the end effector in **world**, on `/ee_pose_ground_truth`:
-`ee_state` is in `base_link`, so the feedback loop cannot see any of this.
-
-Measured at the SRDF `init` pose with the joint PID gains on, y axis, 20 mm
-amplitude, peak-to-peak end-effector motion in world as a fraction of the base's
-(40.7 mm):
-
-| controller | 1 Hz | rejection |
-|---|---|---|
-| feedback only (`N_p` = `N_d` = 0) | 101.5 % | -1.5 % |
-| + kinematic feedforward (shipped default) | 72.5 % | 27.5 % |
-| + model inertia term (`A_inertia` = 0.01·I) | 104.3 % | -4.3 % |
-
-Three things to take from that.
-
-**The feedback alone does nothing at all**, and this is structural rather than a
-tuning problem. Its setpoint is a pose in `base_link`; the base moving does not
-change that pose, so there is no error to act on and the end effector rides the
-gantry one for one.
-
-**The kinematic feedforward works, and its rejection rises with frequency** —
-3.6 % at 0.3 Hz, 27.5 % at 1 Hz, 70.1 % at 3 Hz. That shape has the same cause:
-holding the end effector still in world means *moving* in `base_link`, which the
-`K_p` term opposes. With the plant an integrator, the arm's `base_link`
-displacement is `N_p·jw/(jw + K_p)` times the base's, which with `K_p` 7.7 gives
-0.23, 0.61 and 0.90 at those three frequencies — the same monotonic rise. The
-measured rejection is lower than that throughout, so there is further lag in the
-loop this estimate does not capture. The fix is not a larger `N_p`: it is to
-regulate against a target fixed in world rather than in `base_link`, so that the
-feedback helps instead of fighting.
-
-**The model inertia term, as written, makes it worse**, and the reason is worth
-being precise about rather than tuning around:
-
-* The node estimates `a_ff` by backward-differencing the base twist carried to
-  the end effector, sampled at whatever `base_pose_update_rate` is - 50 Hz when
-  this was measured. Differentiation amplifies noise already present in the
-  sampled velocity. If the velocity itself comes from position
-  differences, this chain takes a second difference. The installed Noetic
-  p3d 2.9.3 publishes Gazebo's link velocity directly. Multiplying the
-  acceleration estimate by Λ (5 to 9 kg) feeds its noise into the velocity
-  command. With no injected disturbance, enabling the term raised world-frame
-  end-effector jitter from 0.006 mm to **6.850 mm** peak-to-peak. [Noetic p3d 2.9.3 source](https://github.com/ros-simulation/gazebo_ros_pkgs/blob/2.9.3/gazebo_plugins/src/gazebo_ros_p3d.cpp#L250-L328)
-* Even without the noise the shape is wrong. The arm is commanded in velocity
-  and the command is integrated into a position, so a wrench admitted as a
-  velocity arrives as a position 90 degrees out of phase with the deflection it
-  was meant to cancel. If the model is to compensate the joint servos' finite
-  compliance, it belongs as a *position* feedforward where the integration
-  happens — in `cartesian_velocity_controller.cpp`, next to `q_cmd_` — not as a
-  velocity admittance one loop out.
-
-So the admittances stay at zero, now for a measured reason rather than an
-argued one.
-
-**Fixing the target in world is what moves the number.** `regulate_in_world` in
-`pid_params.yaml`, now true by default, carries the equilibrium into the world
-frame at the moment it is received and forms the error there, rotating it back
-into `base_link` to command. The interface does not change: callers still
-publish a `base_link` pose on `/now_equilibrium`, but the request becomes "hold
-this point in the room", and the base moving is an error the feedback acts on
-instead of being invisible to it. It needs `/base_pose_ground_truth`; without
-it the controller falls back to `base_link` and says so.
-
-Same disturbance, same `N_p`/`N_d`, fraction of the base's excursion reaching
-the end effector in world — lower is better:
-
-| disturbance | `base_link` | world |
-|---|---|---|
-| 0.3 Hz | 96.4 % | **1.9 %** |
-| 1 Hz | 71.6 % | **7.8 %** |
-| 3 Hz | **29.9 %** | 52.1 % |
-
-The two mechanisms reject opposite ends of the band. In `base_link` the
-feedforward cancels the disturbance's velocity, so what gets through is
-`((1-N_p)jw + K_p)/(jw + K_p)`: at low frequency the `K_p` term dominates and
-nothing is rejected, at high frequency only the 3 % that `N_p` = 0.97 leaves. In
-world the feedback sees the disturbance directly, so what gets through is
-`jw/(jw + K_p)`: excellent low, nothing high. With both, the ideal is the
-product `(1-N_p)jw/(jw + K_p)`, and 1.9 % and 7.8 % are close to it. Dropping
-the feedforward while keeping world regulation gives 32.9 % at 1 Hz, so it is
-genuinely the combination and not either alone.
-
-3 Hz is the exception, and it is worth not papering over: the product predicts
-about 3 % and the measurement is 52.1 %, worse than `base_link` alone. At
-18.8 rad/s the loop's own lag has turned the extra feedback into a liability -
-the sensitivity function peaks above one and the correction arrives out of
-phase. The arm's joint servos sit at 28 to 44 rad/s, so 3 Hz is not far below
-where they stop following either.
-
-The default is true because the base disturbance this machine actually has is
-near DC, where world regulation is at its best and `base_link` regulation
-rejects nothing at all. Measured with nothing driving the gantry: the base sinks
-at **18.3 um/s**, and with world regulation the arm rises in `base_link` at
-14 um/s to hold its world point, so the `base_link` error grows while the tool
-stays where it was put. In `base_link` regulation that error would read zero and
-the tool would sink with the base. If what you care about is above a couple of
-hertz, set it false and rely on the feedforward.
-
-**The model does work, as a position feedforward one loop in.** Not as the
-velocity admittance above: as an offset on the position command, inside
-`cartesian_velocity_controller.cpp` where that command is formed. The joint loop
-is a spring - its torque is `p*(q_cmd - q)` with no integral term - so whatever
-torque a joint has to hold shows up as a position error of that torque over `p`.
-The dynamics say what the torque is, so adding `(G + C·q̇)/p` to the command
-cancels the part of the deflection the model knows about. `ff_gravity` and
-`ff_coriolis` in `sim_vel_controller.yaml` weight the two terms, both 1.0 by
-default; `joint_stiffness` is the `p`, read from
-`/gazebo_ros_control/pid_gains/<joint>/p` unless set explicitly, so the
-compensation uses the same number the plant does. With no stiffness anywhere the
-feedforward switches itself off, which is the right answer for a kinematically
-positioned joint: there is no deflection to compensate.
-
-The clean way to see it is the handover. The trajectory controller leaves the arm
-sagging below its command; the Cartesian controller then latches that sagged
-position as its own reference, and without compensation the servo sags again
-from there. Joint error against the pose that was commanded, mrad:
-
-| | shoulder_lift | elbow | wrist_1 | wrist_3 | ee z |
-|---|---|---|---|---|---|
-| before handover | 6.49 | 19.89 | 18.51 | -20.14 | |
-| after, `ff_gravity: 0` | 13.04 | 39.65 | 35.64 | -40.22 | 0.45888 |
-| after, `ff_gravity: 1` | **6.48** | **19.87** | **18.49** | **-20.12** | **0.47328** |
-
-Every joint doubles without it and holds exactly with it, which is the
-clearest confirmation available that the offset is the deflection: the second
-sag is the same size as the first. 14.4 mm at the end effector. The sign and
-size were also predicted before any of this was written - at this pose the
-model gives `G` of -18.848 Nm at shoulder_lift and -18.815 Nm at elbow, which
-over `p` of 2925 and 940 is -6.4 and -20.0 mrad, against the 6.5 and 20.0 mrad
-the arm was measured sitting past its command.
-
-What it does not do, and should not be expected to: it carries no information
-about an external force, so it does not stiffen the arm against being pushed.
-Under 100 N the end effector still drops 37.5 mm with it on against 35.6 mm
-with it off. And with the PID loop closed on top, steady state was already
-micrometres, so nothing changes there - a 10 mm step still settles inside 0.5 s.
-Where it earns its place is one loop in: the Cartesian controller on its own,
-which is also what `sim_admittance_control` and anything commanding twists
-directly are using.
-
-**PID simulation enables position feedforward for translational base inertia.**
-The PID launch sets `inertia_feedforward` in `sim_vel_controller.yaml`. The
-standalone Cartesian and admittance configurations use the plugin default of
-false. Start the Cartesian controller and PID as in §4.3 and hold a world-fixed
-target with the three outer velocity admittance matrices at zero.
-
-`inertia_feedforward_gain` carries one weight per `base_link` axis and does not
-depend on the arm's pose. The torque is split per axis and each share carries its
-own weight, so a disturbance off a single axis is not corrected with whichever
-weight belongs to its largest component. Axes listed in
-`inertia_project_translation` keep only their own translation in that share,
-dropping the cross-axis and rotational parts. `inertia_alignment_threshold`
-switches the correction off when the squared cosine between the base acceleration
-and its largest component falls below it; at 0 it never fires, and raising it
-falls back to the single-axis domain. The final default was rerun at two poses
-on all three translation axes, with 20 and 30 mm disturbances and the original
-waveform seeds. Ten of the twelve conditions reduced 3D tool displacement RMS
-by 5.0–45.1%. Both `init` Y-axis intervals crossed zero. The two-axis data cover
-one X/Y direction family at `init`, including 45 degrees.
-[Paired tool pose results](docs/inertial_feedforward_report.html#final-recheck)
-
-For X, Y and Z disturbances, the gantry node differentiates its velocity command
-including the ramps, then applies the fitted gantry velocity-loop model by
-default. It publishes the result on `/gantry/base_linear_acceleration` as a
-simulation-time stamped `geometry_msgs/Vector3Stamped` in m/s² in `base_link`.
-Other sources can use the same interface or set `base_acceleration_topic`.
-This model assumes a translating base and a world-fixed tool target.
-
-At the picking start pose, the simulated link-acceleration input reduced tool
-position RMS by a further 15.6% relative to command-based feedforward under a
-30 mm Y-axis multisine. The pulse comparison was inconclusive. Measurement-based
-feedforward remains an experimental option. The default uses the command model
-and fixed per-axis weights.
-[Measurement and gain follow-up](docs/experiments/inertia_mapping_200hz/sensor_gain_followup/README.md)
-
-The payload-aware KDL chain supplies both the joint inertia needed to hold the
-tool in world and the inertial coupling from the accelerating base. The
-controller converts their sum to a position offset by solving
-`D·Δq̇ + P·Δq = τ_inertia` with the Gazebo PD gains read at load time. The
-acceleration reference assumes that the arm can track it. Damped IK or a joint
-velocity scale below 0.999 suspends the inertial request. The exact velocity cap
-still applies at the boundary. An individual joint at its command-lead limit
-also gets zero requested torque. Offsets decay through the inverse PD when
-requests are suspended or the input expires.
-
-Record `/sim_cartesian_velocity_controller_sim/inertial_feedforward_state`
-to see whether the model is active, the raw model torque, the torque target
-after gating and clipping, the applied offsets, and per-joint clip counts.
-The controller also emits a throttled warning when the inertial torque clips.
-
-For a paired A/B test, start the gantry velocity controller once and keep
-`inertia_feedforward: true` in the same bringup. Alternate OFF and ON without
-reloading the Cartesian controller or resetting its reference. For OFF,
-remap the acceleration publisher as shown below. For ON, omit the remap.
-
-```bash
-rosrun sim_bringup gantry_disturbance.py \
-  /gantry/base_linear_acceleration:=/suppressed_accel \
-  _axis:=y _amplitude:=0.02 _frequency:=3.0 _duration:=6.5 _ramp:=1.0
-```
-
-Record both world-frame positions and the acceleration and controller-state
-topics. Confirm that OFF receives zero acceleration samples and that the
-model is active in ON. Fit each position to a single tone plus an offset and
-linear drift over a whole number of periods. Report each pair's OFF minus ON
-transmission in percentage points, with the sample standard deviation across
-at least five pairs per frequency. Include 1 Hz as the low-acceleration control.
-
-In a headless test at the SRDF `init` pose with a 20 mm Y-axis disturbance,
-every state sample in the OFF fit windows reported inactive, and every state
-sample in the ON windows reported active. The clip counters stayed at zero
-during the frequency trials.
-
-| Frequency | OFF mean | ON mean | Paired OFF − ON, mean ± sample SD (percentage points) |
-|---|---:|---:|---:|
-| 1 Hz | 8.05% | 7.95% | +0.10 ± 0.14 |
-| 3 Hz | 34.09% | 33.45% | +0.64 ± 2.25 |
-| 5 Hz | 63.03% | 62.28% | +0.75 ± 1.01 |
-
-An independent run of six pairs across two further bringups found +0.13 points
-at 3 Hz and +2.96 at 5 Hz. A paired difference is internally controlled, so
-pairs pool across bringups even though legs do not. Pooling every pair from all
-three bringups:
-
-| Frequency | Pairs | Pooled OFF − ON, mean ± SE | 95 % interval | Resolved |
-|---|---:|---:|---:|---|
-| 1 Hz | 8 | −0.04 ± 0.09 | [−0.26, +0.18] | no, and that is the control working |
-| 3 Hz | 11 | +0.36 ± 0.57 | [−0.90, +1.62] | no |
-| 5 Hz | 11 | +1.96 ± 0.70 | [+0.41, +3.51] | yes, at 95 % |
-
-Every pair above ran OFF then ON, so a baseline drifting across the pair enters
-each difference at first order. Measured again in ABBA order - OFF ON ON OFF per
-block, where a linear drift cancels exactly between the block's two differences
-- in one further bringup:
-
-| Frequency | Blocks | ABBA OFF − ON, mean ± SE | 95 % interval | Resolved |
-|---|---:|---:|---:|---|
-| 1 Hz | 3 | −0.61 ± 0.16 | [−1.28, +0.07] | no |
-| 3 Hz | 7 | +0.05 ± 0.62 | [−1.47, +1.57] | no |
-| 5 Hz | 6 | +1.01 ± 1.10 | [−1.81, +3.82] | no |
-
-The order was not the problem. The drift ABBA removed averaged +0.21 points per
-segment over the 5 Hz blocks - individual blocks reached ±4 with random sign -
-so the fixed-order estimates were not materially biased, and the two designs
-differ by sampling rather than by order. ABBA did not reduce the scatter either:
-the block-to-block standard deviation at 5 Hz is 2.68 points, the same as the
-pair-to-pair standard deviation before it. What varies is not a drift that any
-ordering can cancel. It is the arm's own state, at the two-to-three point level,
-and it is the floor of this rig.
-
-Combining the two designs by inverse variance, the ABBA estimates being unbiased
-and the fixed-order ones measured to be nearly so:
-
-| Frequency | Combined OFF − ON | 95 % interval |
-|---|---:|---:|
-| 1 Hz | −0.18 ± 0.08 | [−0.33, −0.02] |
-| 3 Hz | +0.22 ± 0.42 | [−0.60, +1.04] |
-| 5 Hz | +1.69 ± 0.59 | [+0.53, +2.84] |
-
-So the term is worth of order one point at 5 Hz, nothing at 3 Hz, and about two
-tenths of a point against you at 1 Hz, where there is no inertial load to
-compensate and only the cost of injecting an offset is left. That last row is a
-reason to gate the term on the magnitude of the base acceleration rather than
-leave it on at all frequencies. The 5 Hz figure excludes zero in the combination
-but not in ABBA alone, so it is not settled: narrowing its interval to half a
-point would take about 127 ABBA blocks, some two and a half hours of simulation,
-against about 47 blocks at 3 Hz.
-
-Two things were confirmed rather than assumed. The controller's own state topic
-showed the model active for 100 % of the fit window in 33 of 34 ON segments, the
-one exception being a segment the base-amplitude screen had already rejected.
-And the clip counters stayed at zero across all 68 ABBA segments, so whatever
-the term is worth, that is the whole of the model's effect here rather than a
-clipped part of it.
-
-The test pose is a well-conditioned one, which is worth stating because the
-ceiling on rejection would otherwise be suspect. At the SRDF `init` pose the
-geometric Jacobian, computed from the UR5e DH parameters, has a smallest
-singular value of 0.214 and a condition number of 8.6 - the best of the six
-named poses in the SRDF, and well clear of the 0.05 at which `ik_sigma_min`
-begins to damp.
-
-The analytic acceleration bypasses p3d for this feedforward term. World-frame
-feedback still forms its pose error from `/base_pose_ground_truth`, among its
-other inputs. That stream ran at 50 Hz for everything above, and its half-sample
-delay is about 10.8° at 3 Hz - the largest single term in the loop's phase lag.
-That turned out to matter more than anything else in this section.
-
-**Then the rate, the gains, and the question again.** Everything above was
-measured at the then-default 50 Hz base-state rate with the original Y-axis
-gains. Both have since changed, which re-opens the result. The
-[Chinese report](docs/inertial_feedforward_report.html) carries the full
-measurement and the per-segment data; the headline is that the model term was
-never the binding constraint.
-
-Raising `base_pose_update_rate` from 50 to 200 Hz, with nothing else touched,
-moved single-tone transmission at the `init` pose from 33.08 % to 15.75 % at
-3 Hz and from 62.73 % to 33.07 % at 5 Hz - paired improvements of 17.33
-[15.09, 19.57] and 29.67 [24.42, 34.91] points. Against the one-point-ish the
-dynamics model is worth, that is an order of magnitude more, bought by sampling
-the base faster rather than by modelling it better. 200 Hz is now the default in
-`with_moveit_new.launch`.
-
-At 200 Hz and the original gains the model term still could not be resolved:
-OFF − ON came out −0.33 [−1.57, 0.92] points at 3 Hz, −0.52 [−3.45, 2.41] at
-5 Hz, and +0.32 [−0.90, 1.53] on a 13-tone multisine. Retuning Y to `K_p` 12.0
-and `K_d` 0.35, from 7.7 and 0.10, then cut end-effector RMS by about a third at
-both test poses - 1.24 to 0.85 mm against a 20 mm command, a paired
-RMS-transmission improvement of 4.76 [2.99, 6.53] points at `init` and 5.51
-[3.64, 7.38] at the SRDF pickup pose.
-
-X was retuned the same way afterwards and is the best-evidenced result in this
-section: at `init` against a 20 mm multisine, directional RMS fell from 1.316
-to 0.864 mm, a paired 0.452 [0.385, 0.519] mm, and the worst single frequency
-from 59.07 % to 38.37 %, a paired 20.70 [17.97, 23.43] points. Both intervals
-sit well clear of zero, which is more than most of the results here can say.
-The screen behind it is worth reading for which knob did the work: at the
-original `K_p` 17.7, raising `K_d` from 0.10 to 0.35 alone took RMS from 1.303
-to 0.809 mm, and dropping `K_p` to 12.0 then bought almost nothing further on
-RMS, 0.802 mm, but three points of worst-frequency transmission, 41.08 % to
-37.93 %. The derivative term carried the overall error and the proportional
-term the worst tone. Z was screened and deliberately left alone: the original
-gains gave the lowest worst-frequency transmission, 17.57 %, and (12.0, 0.20)
-would have traded overall RMS, 0.842 down to 0.789 mm, for 22.89 % at the worst
-frequency. The deployed translational gains are now
-
-| Axis | `K_p` | `K_d` | Basis |
-|---|---:|---:|---|
-| x | 12.0 | 0.35 | 20 mm at `init`, independent paired validation |
-| y | 12.0 | 0.35 | 20 and 30 mm, validated at two poses |
-| z | 7.7 | 0.10 | screened at 20 mm, the original gains kept |
-
-with the rotational gains untouched. X and Z were tuned with the corrected base
-acceleration in the feedforward and Y before that correction existed, which the
-next paragraphs explain is not a confound.
-
-Only with those gains in place does the inertial branch separate from zero in a
-single design: at `init` with a 20 mm multisine, turning it on took RMS from
-0.82 to 0.76 mm, 0.70 [0.33, 1.06] points of RMS transmission. At 30 mm it is
-+0.55 [−1.37, 2.48], still unresolved, and one of the six blocks got worse with
-it on. So the model earns its place behind a fast base signal and a tuned loop,
-not instead of them.
-
-Two side results are worth keeping. Admitting the wrench through the dynamic
-operational-space mapping rather than a static inertia makes no measurable
-difference at the tip - all three paired intervals span zero - but it does
-roughly halve the joint-level compensation asked for: 4.03 to 2.50 mrad peak at
-5 Hz with the base at 50 Hz, 4.34 to 2.65 at 200 Hz.
-
-The second one was that the feedforward was fed the *commanded* base
-acceleration, which is not the one the base gets. Measured against the command
-over 0.5 to 8 Hz the base overshoots in amplitude and lags in phase, by 15 % and
-12.5° at 8 Hz, growing as about f squared and f. The shape does not depend on
-the travel, 20 or 30 mm, nor on whether the arm's own feedforward is on, so it
-is the gantry's linear response rather than an amplitude effect or a reaction
-from the arm - and one natural frequency with one damping ratio, 20.61 Hz and
-0.25, account for all of it to within 0.4 % and 0.4° across the band.
-
-`gantry_disturbance.py` now passes the commanded acceleration through that model
-before publishing it. The velocity command is untouched, so the disturbance
-itself is unchanged and the measurements above stay comparable; only the topic
-changes, from what the gantry was asked for to what it does. Checked against the
-base's actual motion at eight frequencies, the published value now matches it to
-1.3 % and 2.1° at 8 Hz, and to 0.5 % and 1.6° at and below 5 Hz, against 11.7 %
-and 14.3° uncorrected in the same run
-([data](docs/experiments/inertia_mapping_200hz/base-response-verification.csv);
-`base_response_frequency:=0` restores the uncorrected behaviour).
-
-The residual is wider than the 0.4 % of the fit because the gantry's response is
-not quite repeatable: the same measurement put it at 15.2 % and 12.5° at 8 Hz
-where the model was identified and 13.2 % and 14.3° in the verification run,
-where the arm hung from the trajectory controller instead of holding a world
-pose. One constant model gets the input to about a percent, not a tenth of one,
-and the arm's configuration is the likeliest reason.
-
-And it buys nothing at the end effector, which deserves saying as plainly as the
-correction itself. Feeding the term the raw command, the corrected command, or a
-causal derivative of the measured base velocity - six paired blocks each on a
-30 mm multisine and on a smooth there-and-back pulse, with the base RMS matched
-to 0.1 % inside every block - leaves all nine paired differences spanning zero.
-Raw command minus corrected command is −0.26 ± 0.37 points of RMS transmission on
-the multisine and +0.07 ± 0.16 on the pulse, positive meaning the correction did
-better; the measured derivative is indistinguishable from either
-([data](docs/experiments/inertia_mapping_200hz/acceleration-source-trials.csv)).
-
-That is the expected result rather than a disappointing one. The inertial term is
-worth about a point in all, so 15 % of it is about 0.15 points - an order of
-magnitude below this rig's own two-to-three point floor, and nothing this bench
-can see. The correction stays because it makes the topic tell the truth about
-the base, not because it improves rejection. The same measurement also closes the
-other option: differentiating the measured base velocity, which would carry p3d's
-noise back into the feedforward, is no better than the model it would replace.
+**Not tested on the real arm.** `real:=true` loads `config/real.yaml` and uses
+`ur_robot_driver`'s `/scaled_pos_joint_traj_controller`. Start `lead_s` at 0 and
+raise it in small steps with the base at rest, stopping well short of any
+oscillation. Set the base odometry topic with `base_odom:=` and check that
+`base_twist_frame` matches it.
 
 ### 4.5 Tuning
 
 | File | What |
 |---|---|
-| `sim_control/sim_pid_control/config/pid_params.yaml` | `K_p`/`K_i`/`K_d`, kinematic feedforward `N_p`/`N_d`, model feedforward `A_inertia`/`A_coriolis`/`A_gravity` (§4.4), `workspace_limits`, `arm_max_vel`, loop rate |
+| `sim_control/sim_pid_control/config/pid_params.yaml` | `K_p`/`K_i`/`K_d`, feedforward `N_p`/`N_d`, `workspace_limits`, `arm_max_vel`, loop rate |
 | `sim_control/sim_admittance_control/config/admittance_params.yaml` | `mass_arm`, `damping_arm`, `stiffness_arm`, `equilibrium_point_spring`, `workspace_limits` |
 | `sim_planning/sim_moveit_config/config/sim_trajectory_control.yaml` | trajectory controller tolerances and publish rates |
 | `sim/sim_bringup/config/initial_pose.yaml` | joint values for the initial-pose helper |
 | `sim/sim_bringup/config/gazebo_joint_pid_gains.yaml` | per-joint PID gains for gazebo_ros_control, i.e. how stiff the arm is (§6) |
 | `sim/sim_bringup/config/gantry_velocity_controller.yaml` | the only controller for the four gantry axes; used to inject a base disturbance (§4.4) |
-| `sim_control/*/config/sim_vel_controller.yaml` | `ik_sigma_min`/`ik_lambda`/`max_joint_velocity`, `velocity_filter_cutoff`, and the dynamics controller's `sigma_min`/`pinv_rcond`/`include_tip_payload`/`gravity` |
+| `sim_control/*/config/sim_vel_controller.yaml` | the Cartesian controllers' chain and state publish rate |
+| `sim_joint_compensation/config/sim.yaml`, `real.yaml` | lead, limits and protection thresholds of the joint-space compensation (§4.4) |
+| `sim_velocity_guard/config/sim.yaml`, `real.yaml` | timeouts, speed and joint limits for Cartesian velocity commands (§4.6) |
 
 All gain matrices are 6×6, written out row-major as a flat list.
 
-Two knobs live in a launch file rather than a YAML. `base_pose_update_rate` on
+One knob lives in a launch file rather than a YAML. `base_pose_update_rate` on
 `with_moveit_new.launch` (default 200.0) sets how fast the `base_link` p3d
-plugin publishes `/base_pose_ground_truth`, which feeds both the world-frame
-pose error and the kinematic feedforward; it is a xacro argument, so it takes
-effect at spawn and changing it means restarting the bringup. Separately,
-`inertia_mapping_experiment` on `pid_controller.launch` (default false) exposes
-`/use_static_inertia_mapping`, a bool that switches the inertial feedforward
-between the dynamic mapping and a static inertia for paired comparisons.
+plugin publishes `/base_pose_ground_truth`; it is a xacro argument, so it takes
+effect at spawn and changing it means restarting the bringup.
+
+### 4.6 Safety limits
+
+> **Everything here is software protection, not a safety function. It does not
+> replace the UR control box's safety settings or the emergency stop, and it has
+> not been tested on the real arm.**
+
+**Cartesian velocity control (PID, admittance)** is protected by
+`sim_velocity_guard`, a separate node between the commanding node and the
+original controller. It changes nothing in `sim_control/`:
+
+```bash
+roslaunch sim_velocity_guard velocity_guard.launch          # real:=true on the real arm
+roslaunch sim_pid_control pid_controller.launch CMD_TOPIC_ARM:=/velocity_guard/command
+# once the Cartesian velocity controller is running:
+rosservice call /velocity_guard/enable "data: true"
+```
+
+`admittance_controller.launch` takes the same `CMD_TOPIC_ARM` argument.
+**Without that argument the commands go straight to the controller and nothing is
+protected.** Until enabled the guard sends zero velocity; its state is on
+`/velocity_guard/status`.
+
+| Limit | Simulation | Real arm | When it trips |
+|---|---|---|---|
+| Command timeout | 0.1 s | 0.1 s | stop |
+| Joint state timeout | 0.1 s | 0.1 s | stop |
+| NaN or infinity in the command | — | — | stop |
+| Joint outside its limits | ±3.0 rad | ±3.0 rad | stop (slowed on the way there) |
+| Tool linear speed | 1.0 m/s | 0.25 m/s | whole twist scaled down, direction kept |
+| Tool angular speed | 2.0 rad/s | 0.5 rad/s | same |
+| Joint speed, also near singularities | 3.0 rad/s | 0.5 rad/s | same |
+
+"Stop" sends zero velocity and then switches to the trajectory controller, which
+holds the position (`scaled_pos_joint_traj_controller` on the real arm; it has to
+be loaded already). It does not resume by itself: switch back to the Cartesian
+velocity controller, then enable again. If a joint is already outside its limits,
+bring it back with the trajectory controller first. The values are in
+`sim_velocity_guard/config/`; narrow the real arm's joint limits to fit the cell.
+
+Measured in simulation with the tool moving at 80 mm/s:
+
+| Case | Result |
+|---|---|
+| Commands stop, no guard | 250 mm in 3 s and still moving |
+| Commands stop, with the guard | stopped in about 0.2 s after 9 mm; does not move again when commands return |
+| The guard itself killed | roslaunch restarts it; stopped after 0.77 s and 63 mm |
+| Joint limits narrowed to ±0.08 rad, driven at them | stops at 0.080 rad |
+
+With the guard in between, the original PID's tracking error is about the
+same (RMS, means of two runs each): 18.2 → 18.8 mm at 1 Hz and 12.6 → 11.3 mm for
+the mixed disturbance.
+
+**Remaining risk:** if the guard itself crashes there is about 1 s without
+protection until roslaunch restarts it, and the arm keeps its last velocity: up
+to about 25 cm at the real arm's speed limit. Only a timeout inside the original
+controller would close that gap, and that is a low-level change.
+
+**The joint-space compensation (§4.4)** has its own data timeouts, joint limits,
+speed limit and following-error check. It sends position targets, so the arm stops
+if the node crashes, and it does not need this guard.
+
+**Before using the real arm, check at least these in the teach pendant's safety
+settings:** joint position and joint speed limits, TCP speed and force limits,
+safety planes around the workspace, and a working emergency stop. Keep the control
+box's limits wider than those in `real.yaml`, so that the software normally stops
+first and the control box is the last line of defence.
 
 ---
 
@@ -868,66 +566,16 @@ The same problem solved with k-means instead.
   topics publish, so this is cosmetic, but a duplicate plugin name is not
   something to copy.)
 
-* **The arm's joints are now servos, not teleports, and that change pulled
-  three other things with it.** `sim_bringup/config/gazebo_joint_pid_gains.yaml`
-  gives the six arm joints `/gazebo_ros_control/pid_gains`, so a position
-  command runs through a per-joint PID whose output is a torque clamped to the
-  URDF effort limit instead of being satisfied by Gazebo kinematically. Pass
-  `joint_pid_gains:=false` to the bringup for the old behaviour.
+* **The arm's joints have two models, and the default is kinematic.** By default
+  Gazebo places each joint exactly at its command, so the arm has no dynamics and
+  an external force barely moves it. Passing `joint_pid_gains:=true` to the
+  bringup loads `sim_bringup/config/gazebo_joint_pid_gains.yaml` and makes every
+  joint a torque-limited servo: about 2810 N/m at the end effector in the `init`
+  pose, with 29 mm of sag under its own weight. The original Cartesian controllers
+  work only with the first; the joint-space compensation (§4.4) works with both.
 
-  What it buys, measured at the SRDF `init` pose with the Cartesian controller
-  holding a zero command and a force applied at the end effector:
-
-  | | kinematic (before) | servo (now) |
-  |---|---|---|
-  | 10 N | 1 um | 3.9 mm |
-  | 50 N | ~10 um | 18.7 mm |
-  | 100 N | ~10 um | 35.6 mm |
-  | effective stiffness | ~1e7 N/m | 2810 N/m |
-
-  Linear in the force, where before it was not a spring at all. The arm also
-  droops 29 mm at that pose under its own weight, with each joint sagging by
-  its gravity torque over its p gain - 20 mrad by construction, measured 20
-  mrad at the elbow and 6.5 mrad at shoulder_lift. The closed loop still holds
-  2 um of steady-state error and settles a 10 mm step inside 0.5 s, because the
-  velocity command integrates into a position offset that takes the sag out.
-
-  Three things had to change with it, none of them optional:
-
-  **The gantry had to be able to push back.** Its axes were limited to an effort
-  of 30, less than the 174 N the arm weighs (z had been raised to 3e7 to paper
-  over that). Nothing drives them, so gazebo_ros_control leaves them in VELOCITY
-  mode, where Gazebo's joint motor holds zero velocity up to that effort - a
-  brake weaker than its own load. It did not matter while the arm exerted no
-  reaction on its base; with the gains it does, and shoulder_pan can push 150 Nm
-  against r_joint's 30. Measured with the limits still at 30: r_joint span past
-  1.2 rad in the first seconds and shoulder_pan sat saturated chasing it. x, y
-  and z are now 2000 and r is 500, and the gantry holds to 0.003 rad and 0.03 mm.
-
-  **The arm joint limits had to come inside 2pi.** `main.xacro` passed
-  `joint_limited="false"`, which makes the macro ignore the limits given and
-  hard-code every arm joint to ±2pi, a span of 4pi. gazebo_ros_control computes
-  a revolute joint's error with
-  `angles::shortest_angular_distance_with_limits`, which normalises the span and
-  so cannot represent a range wider than 2pi: with ±2pi it reads a small error
-  as a nearly-full-turn one. Harmless while the error was never used as a
-  control signal. With the gains, shoulder_pan - the one arm joint gravity puts
-  no torque on, so nothing masked it - wound a full turn into its lower limit
-  and sat there saturated at -150 Nm. The limits are ±3.0 rad now, 172 degrees,
-  wider than anything in this project asks for.
-
-  **The Cartesian controller's setpoint needed anti-windup.** It integrates its
-  own position command, which could not drift from the measurement while the
-  plant was kinematic. A servo with a torque limit can fall behind, and then the
-  integral climbs while the joint stands still. `max_command_lead` (0.1 rad)
-  clamps the command to within that of the measurement and warns, throttled. It
-  did not fire in any of the runs above, which is what a backstop should do.
-
-  The gains are sized from saturation, not bandwidth: p is the gravity torque
-  over the sag allowed (20 mrad), d is 2*J*sqrt(p/J). A first attempt sized for
-  a 60 rad/s loop saturated at 11 mrad of error, and the arm and the gantry
-  slammed against each other at full torque from the first physics step. The
-  file has the table.
+  The gantry's effort limits (2000 on x/y/z, 500 on r) and the arm's ±3.0 rad
+  joint limits were set for the servo model and stay in both.
 
 * **Nothing in the bringup can set the arm's startup pose.** Two mechanisms try
   to and neither works, so the arm always comes up at the URDF's own zero pose,
@@ -946,11 +594,10 @@ The same problem solved with k-means instead.
   `-J shoulder_lift_joint 1.57 -J elbow_joint 1.57 -J wrist_2_joint 1.57
   -J wrist_3_joint 1.57` leaves every one of those joints at 0.000.
 
-  Both have the same cause as the behaviour documented in
-  `cartesian_velocity_controller.cpp`: `gazebo_ros_control`'s
+  Both have the same cause: `gazebo_ros_control`'s
   `DefaultRobotHWSim` keeps a position command for every joint of a
   `PositionJointInterface` and writes it to Gazebo every cycle, whether or not
-  any controller is running (this model sets no
+  any controller is running (by default there are no
   `/gazebo_ros_control/pid_gains`, so that write is kinematic). Whatever that
   command holds wins over any teleport.
 
@@ -962,74 +609,20 @@ The same problem solved with k-means instead.
   Cartesian velocity controller — but MoveIt execution stops working until you
   switch back (`controller_manager start arm_joint_controller`).
 
-* **The Cartesian IK is damped now; it used not to be, and the arm still starts
-  at a singularity.** `cartesian_velocity_controller` solves with
-  `KDL::ChainIkSolverVel_wdls` (damped least squares). It used to use
-  `KDL::ChainIkSolverVel_pinv_givens`, a plain pseudo-inverse, and combined with
-  the startup pose above that was destructive: commanding 0.02 m/s along x from
-  the fully extended arm asked for a joint velocity of norm 1.84 rad/s — a gain
-  of 92 per second — which flung the unactuated gantry (`y_joint` 1.82 m,
-  `r_joint` 15.6 rad, `ee_state` reporting up to 105 m/s) and dragged the end
-  effector 0.76 m in the wrong direction.
+* **The Cartesian IK is undamped, and the arm starts at a singularity.** The
+  original uses `KDL::ChainIkSolverVel_pinv_givens`, a plain pseudo-inverse.
+  Measured from the fully extended pose, a 0.02 m/s command along x solved to a
+  joint velocity norm of 1.84 rad/s, enough to fling the uncontrolled gantry.
+  Move the arm to a well-conditioned pose such as `init` with
+  `arm_joint_controller` before starting the Cartesian controller.
 
-  With damping, the same command from the same pose tracks x at 0.0200 m/s
-  exactly while the gantry joints stay under 1 mm and 0.001 rad, until the arm
-  runs out of reach and the solution degrades smoothly instead of exploding. At
-  a well-conditioned pose (SRDF `init`) damped and undamped are the same to the
-  measurement: both track at 100.0 % with dy and dz of 0.0000 m.
-
-  Three parameters control this, in `sim_vel_controller.yaml` and
-  `controllers.yaml`. `ik_sigma_min` (0.05) is the singular value at which
-  damping starts; KDL's own default for it is 1e-5, far below anything this
-  chain reaches, so damping would never engage and the value has to be chosen
-  for the robot. `ik_lambda` (0.2) is the damping factor. `max_joint_velocity`
-  (3.14 rad/s, the arm's own limit from the robot description) caps the norm of
-  the solution unconditionally. It was 1.0, which never fired at a singularity
-  — the damping is what holds those — but did fire tracking a base disturbance,
-  where it cost 14.6 points of rejection at 3 Hz. The controller now also warns,
-  throttled, when it is solving near a singularity, which it used to do
-  silently. The measured singular values behind these defaults are in the
-  comment on `init()` in `cartesian_velocity_controller.cpp`.
-
-* **The joint velocities Gazebo reports are not the velocities of the joints.**
-  The controllers in `sim_cartesian_velocity_control` no longer use them — they
-  differentiate the measured position instead — but `/joint_states` still
-  carries the raw value, so anything else that reads it is still reading this.
-
-  `gazebo_ros_control` fills the velocity from Gazebo's `GetVelocity()`. This
-  model drives its joints through a `PositionJointInterface` with no
-  `/gazebo_ros_control/pid_gains`, so `SetPosition()` moves them kinematically
-  and never sets a velocity; what `GetVelocity()` returns is the velocity the
-  links would pick up from gravity if the position were not being re-asserted.
-  Measured in one run: while `arm_joint_controller` swept `elbow_joint` through
-  1.565 rad in 11 s — a true 0.1424 rad/s — the reported velocity averaged
-  **0.00022 rad/s**, three orders of magnitude out. At rest it is not zero
-  either, and it depends on the pose: `shoulder_lift_joint` reads 0.0416 rad/s
-  fully extended and 0.0114 rad/s at the SRDF `init` pose, both while its
-  position does not move at all to five decimals. It is not a biased velocity,
-  it is unrelated to the velocity.
-
-  `ee_state` used to compute its twist from this. Commanding 0.02 m/s along x
-  it reported (+0.0045, 0, -0.0075) m/s — 23 % of the actual speed, with a z
-  component while z was not moving. It now reports (+0.0199, +0.0003, -0.0000)
-  against a true (+0.0200, 0, 0), and 0.0000 at rest.
-
-  This was not harmless. `sim_pid_control` feeds `ee_state`'s twist into its
-  derivative term, so `K_d` was multiplying a constant artefact. Measured on
-  the same rig, holding a setpoint: **0.090 mm of steady-state error before,
-  0.01–0.04 mm after**, and before it was a fixed offset where after it is
-  noise. 0.090 mm is also what the term predicts — `K_d` 0.1 against the
-  -0.0075 m/s artefact, divided by `K_p` 7.7, is 0.098 mm. Those are the z
-  gains, which the later Y-axis retune left alone.
-
-  One caveat on the replacement. The position interface tracks its setpoint
-  exactly, so in simulation the plant between command and position is close to
-  a pure integrator, and a velocity differentiated from that position is close
-  to the velocity that was commanded. It is the velocity of the simulated
-  robot, which is what the controllers need, but it is not independent evidence
-  that the robot did what it was told. `velocity_filter_cutoff` (30 Hz) sets
-  the low pass on it; the residual ripple at that setting is 0.6 mm/s on a
-  20 mm/s command.
+* **In the kinematic model, the joint velocities Gazebo reports are not the
+  velocities of the joints.** `SetPosition()` moves a joint without setting its
+  velocity, so what `GetVelocity()` returns is unrelated to the motion: an
+  `elbow_joint` moving at 0.1424 rad/s reported 0.00022 rad/s. This affects
+  `/joint_states` velocities and the twist in the original controller's
+  `ee_state`; do not use either as feedback. The joint-space compensation reads
+  positions only.
 
 * **Parallel builds used to fail** with
   `mission_mode/mode_switch.h: No such file or directory`. The four executables in
