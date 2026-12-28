@@ -1,23 +1,5 @@
-# Cartesian feedforward-feedback controller, all matrices 6x6 row-major:
-#   v_cmd = -K_p*e - K_i*∫e dt - K_d*ẋ - N_p*v_base@ee - N_d*a_base@ee
-# e is the end-effector pose error in base_link, ẋ the measured end-effector
-# twist, and the N terms feed forward the disturbance the gantry puts into the
-# arm base. K_d multiplies a velocity now (it used to multiply an undivided
-# difference of two consecutive pose errors), so with the velocity command going
-# almost straight through to the joints the closed loop settles with a time
-# constant of about (1 + K_d)/K_p - roughly 110 ms in x at these values.
-#
-# That description only became true of the running system once the Cartesian
-# controllers started differentiating the measured position for their velocity.
-# Before that, the twist in ee_state came from Gazebo's reported joint velocity,
-# which is unrelated to how the joints are actually moving (README section 6),
-# so K_d was multiplying a constant pose-dependent artefact: it contributed no
-# damping at all and about 0.09 mm of fixed steady-state error instead. If you
-# retune K_d, note that it is doing something now that it was not doing before.
-# X and Y gains were selected separately with 200 Hz base state updates.
-# Y was also checked at 50 Hz.
-K_p: [12.00,0,0,0,0,0,
-      0,12.00,0,0,0,0,
+K_p: [17.70,0,0,0,0,0,
+      0,7.70,0,0,0,0,
       0,0,7.70,0,0,0,
       0,0,0,7.70,0,0,
       0,0,0,0,7.70,0,
@@ -28,8 +10,8 @@ K_i: [0.0001,0,0,0,0,0,
       0,0,0,0.0001,0,0,
       0,0,0,0,0.0001,0,
       0,0,0,0,0,0.0001]
-K_d: [0.35,0,0,0,0,0,
-      0,0.35,0,0,0,0,
+K_d: [0.1,0,0,0,0,0,
+      0,0.1,0,0,0,0,
       0,0,0.1,0,0,0,
       0,0,0,0.1,0,0,
       0,0,0,0,0.1,0,
@@ -40,19 +22,12 @@ N_p: [0.97,0,0,0,0,0,
       0,0,0,0.97,0,0,
       0,0,0,0,0.97,0,
       0,0,0,0,0,0.97]
-# N_d multiplies the feedforward acceleration. That acceleration used to be
-# computed as (Δtwist / expectedCycleTime) = (Δtwist / 1 ms) although the twist
-# only updates once per /base_pose_ground_truth message (50 Hz, 20 ms), so it
-# came out ~20x too large and N_d had been tuned down to compensate. The
-# acceleration is now divided by the real message interval, so these values are
-# the old ones x20 - the same feedforward as before, from a number that now
-# means what it says. Re-tune from here.
-N_d: [0.0002,0,0,0,0,0,
-      0,0.0002,0,0,0,0,
-      0,0,0.0122,0,0,0,
-      0,0,0,0.0002,0,0,
-      0,0,0,0,0.0002,0,
-      0,0,0,0,0,0.0002]
+N_d: [0.00001,0,0,0,0,0,
+      0,0.00001,0,0,0,0,
+      0,0,0.00061,0,0,0,
+      0,0,0,0.00001,0,0,
+      0,0,0,0,0.00001,0,
+      0,0,0,0,0,0.00001]
 # N_p: [0.0,0,0,0,0,0,
 #       0,0.0,0,0,0,0,
 #       0,0,0.0,0,0,0,
@@ -70,165 +45,4 @@ workspace_limits: [-1.0, 1.0, -1.0, 1.0, -0.5, 1.0]
 arm_max_vel: 5.0
 arm_acc_upper_limit: 0.75
 arm_acc_lower_limit: -0.75
-
-# Control loop rate. The arm state arrives at 125 Hz (publish_rate in
-# sim_vel_controller.yaml) and the base ground truth at 50 Hz, so there is
-# nothing new to act on above a few hundred Hz; 250 Hz keeps the reaction delay
-# to one state sample at most without spending seven cycles out of eight
-# recomputing the same command, which is what frequency: 1000 did. Keep this at
-# or above publish_rate if you change either.
-frequency: 250
-
-# Anti-windup bound on the integral term, in m/s for the linear components and
-# rad/s for the angular ones. The integral term is new: K_i was read from this
-# file but never used in the control law. Note that at K_i = 1e-4 the term is
-# numerically irrelevant (a steady 1 cm error needs hours to reach this bound) -
-# it is wired up and bounded so that raising K_i to something that bites, order
-# 0.1 to 5, is a parameter change rather than a code change.
-integral_limit: 0.05
-
-# ---------------------------------------------------------------------------
-# Model-based feedforward (operational-space form)
-#
-# The dynamics controller publishes, at the current configuration,
-#   Lambda  the inertia the arm presents at the end effector
-#   mu      the centrifugal and Coriolis wrench
-#   p       the wrench that holds the arm against gravity
-# and this node forms
-#   F = Lambda * a_ff + mu + p
-# with a_ff the acceleration the arm has to produce at the end effector to
-# leave it where it is while the gantry moves its base, i.e. minus the base
-# acceleration carried to the end effector (the same signal N_d acts on).
-#
-# The arm is commanded in velocity, so a wrench can only enter the command as
-# the motion it would produce through a chosen compliance. These three matrices
-# are that compliance - an admittance, in (m/s)/N on the linear components and
-# (rad/s)/(N m) on the angular ones. One per term, so that each can be switched
-# on by itself.
-#
-# They are zero here, which reproduces the law exactly as it was. That is the
-# honest default for this simulation: the joints are driven through a position
-# interface Gazebo satisfies kinematically, so there is no dynamics between the
-# command and the motion for these terms to correct. Measured at the SRDF init
-# pose, 100 N at the end effector displaces it by about 10 um and it springs
-# straight back; with no external force the joints sit on the commanded value
-# to within 7e-7 rad. Turning these up changes the command without changing the
-# plant's behaviour for the better. What they are waiting on is joints with
-# dynamics of their own - gazebo_ros_control pid_gains, or an effort interface.
-#
-# Measured, before you spend time on them. With a base disturbance injected on
-# purpose (gantry_disturbance.launch, y axis, 20 mm at 1 Hz) and the joint PID
-# gains on, the end effector's peak-to-peak motion in world as a fraction of the
-# base's was 101.5 % with the feedforward off, 72.5 % with the kinematic
-# feedforward alone, and 104.3 % with A_inertia at 0.01*I - the model term made
-# it worse. Two reasons, both of which a different admittance will not fix:
-#
-# a_ff is the base acceleration carried to the end effector, which this node
-# gets by backward-differencing p3d's 50 Hz base twist. Multiplying that
-# estimate by Lambda, 5 to 9 kg, puts the noise into the velocity command.
-# With no disturbance, switching on that term raised the world-frame
-# end-effector jitter from 0.006 mm to 6.850 mm peak-to-peak.
-#
-# And the shape is wrong even without the noise. The command is a velocity and
-# the Cartesian controller integrates it into a position, so a wrench admitted
-# as a velocity lands as a position 90 degrees out of phase with the deflection
-# it was supposed to cancel. A model that is to compensate the joint servos'
-# compliance belongs as a position feedforward where that integration happens,
-# next to q_cmd_ in cartesian_velocity_controller.cpp, not as a velocity
-# admittance one loop out. See README section 4.4.
-#
-# Filling these in is not the missing step, and that is a statement about the
-# form rather than about tuning. The deflection to be cancelled is tau/p, which
-# has no frequency dependence; the path from here to a position contributes
-# 1/(jw). For a constant A to satisfy both, A would have to be proportional to
-# jw - a differentiator, not a constant - so one constant can be correct at one
-# frequency at most, and the thing it would have to differentiate is already an
-# acceleration. A_gravity is worse than that: p(q) is constant at a fixed pose,
-# so the only steady effect a non-zero A_gravity can have is to move the
-# equilibrium by A_gravity*p/K_p, which is a bias and not a compensation.
-# A_coriolis acts on mu, which is near zero at the joint speeds reached here.
-# The place for a model that compensates servo compliance is the position
-# feedforward, where it now is.
-A_inertia:  [0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0]
-A_coriolis: [0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0]
-A_gravity:  [0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0,
-             0,0,0,0,0,0]
-
-# Where the dynamics come from. Empty or absent is the same as the default.
-topic_ee_dynamics: /sim_cartesian_dynamics_controller/ee_dynamics
-
-# ---------------------------------------------------------------------------
-# Which frame the target is fixed in
-#
-# false (what this controller did until the measurements below): the error is
-# the end effector's pose in base_link against an equilibrium in base_link. The
-# gantry carrying the arm around does not change that pose, so the base moving
-# is invisible to the feedback and only the N_p and N_d feedforward stands
-# against it. Measured with a 20 mm, 1 Hz base disturbance, the end effector
-# moved 101.5 % of the base's excursion with the feedforward off and 72.5 %
-# with it on - and the ceiling on that is structural, because holding the end
-# effector still in world means moving in base_link, which K_p opposes.
-#
-# true (the default now): the equilibrium is carried into world when it arrives,
-# and the error is
-# formed there and rotated back into base_link to be commanded. The interface
-# does not change - callers still publish a base_link pose on /now_equilibrium -
-# but the request becomes "hold this point in the room" and the base moving is
-# an error the feedback acts on directly. It needs /base_pose_ground_truth,
-# which a p3d plugin on base_link publishes at 50 Hz; without it the controller
-# falls back to base_link and says so.
-#
-# What the two settings do to the same 20 mm base disturbance, as the fraction
-# of the base's excursion that reaches the end effector in world - lower is
-# better, and N_p/N_d are at their shipped values in both columns:
-#
-#   disturbance    base_link   world
-#   0.3 Hz           96.4 %     1.9 %
-#   1 Hz             71.6 %     7.8 %
-#   3 Hz             29.9 %    52.1 %
-#
-# The two mechanisms reject opposite ends of the band, which is why the sum is
-# so much better than either and why the crossover is where it is. In base_link
-# the feedforward cancels the disturbance's velocity, so what gets through is
-# (1-N_p)jw + K_p over jw + K_p: at low frequency the K_p term dominates and
-# nothing is rejected, at high frequency only the 3 % that N_p = 0.97 leaves.
-# In world the feedback sees the disturbance as an error, so what gets through
-# is jw over jw + K_p: excellent at low frequency, nothing at high. With both,
-# the ideal is their product, (1-N_p)jw over jw + K_p, and the 1.9 % and 7.8 %
-# above are close to it.
-#
-# 3 Hz is the exception and it is not a mystery: the product would predict about
-# 3 %, and 52.1 % is worse than base_link alone. At 18.8 rad/s the loop's own
-# lag has turned the extra feedback into a liability - the sensitivity function
-# peaks above one and the correction arrives out of phase. The arm's joint
-# servos are at 28 to 44 rad/s, so 3 Hz is not far below where they stop
-# following either. If the disturbance you care about lives up there, leave this
-# false and rely on the feedforward.
-#
-# For this machine, the base disturbance that actually exists is near DC, where
-# world regulation is at its best and base_link regulation rejects nothing at
-# all. Measured with nothing driving the gantry: the base sinks at 18.3 um/s,
-# and with this true the arm rises in base_link at 14 um/s to hold its world
-# point - so the base_link error grows while the tool stays where it was put.
-# With it false that error reads zero and the tool sinks with the base. That is
-# why true is the default.
-#
-# With it true, N_p and N_d are feeding forward against something that is no
-# longer invisible, but they are not redundant: the table above is with them on,
-# and they are what carries the high-frequency end. K_d also then damps the
-# world velocity rather than the base_link one.
-regulate_in_world: true
+frequency: 1000

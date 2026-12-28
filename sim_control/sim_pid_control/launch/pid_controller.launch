@@ -3,57 +3,6 @@
   <arg name="STATE_TOPIC_ARM" default="/sim_cartesian_velocity_controller_sim/ee_state"/>
   <arg name="CMD_TOPIC_ARM" default="/sim_cartesian_velocity_controller_sim/command_cart_vel"/>
   <arg name="PID_PARAMS_FILE" default="$(find sim_pid_control)/config/pid_params.yaml" />
-  <arg name="PID_OVERRIDES_FILE" default="" />
-  <arg name="inertia_mapping_experiment" default="false"/>
-  <!-- off, legacy or six_dof. Empty keeps whatever sim_vel_controller.yaml
-       says, which is legacy - the translation-only law every archived result
-       was measured with. See computeRotationTorque() in
-       sim_cartesian_velocity_control. -->
-  <arg name="base_feedforward_mode" default=""/>
-  <!-- measured or commanded. Empty keeps sim_vel_controller.yaml's value,
-       which is measured - the gate every archived six_dof result was measured
-       with. See the gate in writeVelocityCommands(). -->
-  <arg name="rotation_gate" default=""/>
-  <!-- Seconds the commanded gate holds past the last command. Empty keeps
-       sim_vel_controller.yaml's value. -->
-  <arg name="rotation_gate_hold" default=""/>
-  <!-- Weight on the tool and link rotation increments. Empty keeps
-       sim_vel_controller.yaml's value, which is 1.0. -->
-  <arg name="inertia_rotation_gain" default=""/>
-  <!-- Per-axis weight on the translation law, as a three element list, e.g.
-       "[0.0, 0.0, 0.0]". Empty keeps sim_vel_controller.yaml's value, which is
-       [-2.0, -0.75, 1.0]. This exists so a gain scan can be launched without
-       editing the controller's own configuration; loadInertiaWeights() reads
-       the parameter once at init, so a scan needs one launch per point. -->
-  <arg name="inertia_feedforward_gain" default=""/>
-  <!-- Which base axes keep only the along-disturbance translation of their
-       correction, as a list such as "[x, y]", or false to keep the whole
-       correction. Empty keeps sim_vel_controller.yaml's value, which is
-       [x, y]. The projection re-solves the correction from one scalar and
-       throws the cross-axis and rotational parts away, so it is the reason the
-       best scalar weight is pose dependent - see the gain's comment there.
-       loadInertiaWeights() reads it once at init. -->
-  <arg name="inertia_project_translation" default=""/>
-  <!-- The learned correction on the model torque, each a flat list of three
-       numbers per joint, row major, e.g. "[0, 0, 0, 0, 0, 0, ...]". Empty
-       leaves them at zero, which is the model on its own and is what every
-       archived result was measured with. inertia_correction_acceleration
-       multiplies the base acceleration, inertia_correction_rate its rate of
-       change, which is the term that carries phase. loadInertiaWeights() reads
-       them once at init, so a scan needs one launch per point. -->
-  <arg name="inertia_correction_acceleration" default=""/>
-  <arg name="inertia_correction_rate" default=""/>
-  <!-- Corner for the rate term's one-pole, in Hz. Empty keeps the controller's
-       20.61, the carriage's own loop frequency. -->
-  <arg name="inertia_correction_low_pass_hz" default=""/>
-  <!-- Virtual joint PD coefficients for the torque-to-position mapping, for a
-       kinematic comparison that has no Gazebo arm servo to invert. Loaded
-       below, after sim_vel_controller.yaml, so a caller does not have to
-       upload the key before this file runs and hope it survives. It does not
-       on its own make the coefficients reach the controller - see the note in
-       run_six_dof_feedforward.sh - so a run that needs them has to check the
-       controller logged that it took them. -->
-  <arg name="inertia_reference_pd_file" default=""/>
 
   <param name="topic_arm_state" value="$(arg STATE_TOPIC_ARM)"/>
   <param name="topic_arm_command" value="$(arg CMD_TOPIC_ARM) "/>
@@ -62,8 +11,6 @@
   <arg name="sim" default="false" />
 
   <rosparam file="$(arg PID_PARAMS_FILE)" command="load"/>
-  <rosparam file="$(arg PID_OVERRIDES_FILE)" command="load"
-            if="$(eval arg('PID_OVERRIDES_FILE') != '')" />
 
   <!-- <include file="$(find ur5_bringup)/launch/ur5_bringup.launch" >
     <arg name="sim" value="$(arg sim)"/>
@@ -84,38 +31,6 @@
 
 
   <rosparam file="$(find sim_pid_control)/config/sim_vel_controller.yaml" command="load"/>
-  <param name="sim_cartesian_velocity_controller_sim/inertia_mapping_experiment"
-         type="bool" value="$(arg inertia_mapping_experiment)"/>
-  <param name="sim_cartesian_velocity_controller_sim/base_feedforward_mode"
-         value="$(arg base_feedforward_mode)"
-         if="$(eval arg('base_feedforward_mode') != '')"/>
-  <param name="sim_cartesian_velocity_controller_sim/rotation_gate"
-         value="$(arg rotation_gate)"
-         if="$(eval arg('rotation_gate') != '')"/>
-  <param name="sim_cartesian_velocity_controller_sim/rotation_gate_hold"
-         type="double" value="$(arg rotation_gate_hold)"
-         if="$(eval arg('rotation_gate_hold') != '')"/>
-  <param name="sim_cartesian_velocity_controller_sim/inertia_rotation_gain"
-         type="double" value="$(arg inertia_rotation_gain)"
-         if="$(eval arg('inertia_rotation_gain') != '')"/>
-  <rosparam param="sim_cartesian_velocity_controller_sim/inertia_feedforward_gain"
-             subst_value="true"
-             if="$(eval arg('inertia_feedforward_gain') != '')">$(arg inertia_feedforward_gain)</rosparam>
-  <rosparam param="sim_cartesian_velocity_controller_sim/inertia_project_translation"
-             subst_value="true"
-             if="$(eval arg('inertia_project_translation') != '')">$(arg inertia_project_translation)</rosparam>
-  <rosparam param="sim_cartesian_velocity_controller_sim/inertia_correction_acceleration"
-             subst_value="true"
-             if="$(eval arg('inertia_correction_acceleration') != '')">$(arg inertia_correction_acceleration)</rosparam>
-  <rosparam param="sim_cartesian_velocity_controller_sim/inertia_correction_rate"
-             subst_value="true"
-             if="$(eval arg('inertia_correction_rate') != '')">$(arg inertia_correction_rate)</rosparam>
-  <param name="sim_cartesian_velocity_controller_sim/inertia_correction_low_pass_hz"
-         type="double" value="$(arg inertia_correction_low_pass_hz)"
-         if="$(eval arg('inertia_correction_low_pass_hz') != '')"/>
-  <rosparam file="$(arg inertia_reference_pd_file)" command="load"
-            ns="sim_cartesian_velocity_controller_sim/inertia_reference_pd"
-            if="$(eval arg('inertia_reference_pd_file') != '')"/>
   <node name="arm_controller_spawner_two" pkg="controller_manager" type="controller_manager" args="load sim_cartesian_velocity_controller_sim" respawn="false" output="screen"/>
   <!-- Make sure to start this in the namespace of the hardware interface -->
   <node pkg="sim_pid_control" name="sim_pid_controller" type="pid_controller_node" output="screen"/>

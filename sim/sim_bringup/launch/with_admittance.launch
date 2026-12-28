@@ -38,8 +38,10 @@
          parameter server before the model is spawned, because the plugin reads
          them when it loads. Without them the arm's joints are positioned
          kinematically and have no dynamics at all; see the file's header.
-         Pass joint_pid_gains:=false for the old behaviour. -->
-    <arg name="joint_pid_gains" default="true"/>
+         Off by default: the original Cartesian velocity controller rebuilds
+         its setpoint from the measured position every cycle, and on servo
+         joints the arm collapses under gravity. Pass joint_pid_gains:=true for servo dynamics. -->
+    <arg name="joint_pid_gains" default="false"/>
     <rosparam file="$(find sim_bringup)/config/gazebo_joint_pid_gains.yaml"
               command="load" if="$(arg joint_pid_gains)"/>
 

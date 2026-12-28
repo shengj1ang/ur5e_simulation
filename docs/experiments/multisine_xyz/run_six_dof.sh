@@ -22,7 +22,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-setsid roslaunch sim_bringup with_moveit_new.launch gui:=false headless:=true \
+setsid roslaunch sim_bringup with_moveit_new.launch gui:=false headless:=true joint_pid_gains:=true \
     six_dof_gantry:=true >"$out/bringup.log" 2>&1 &
 groups+=("$!")
 

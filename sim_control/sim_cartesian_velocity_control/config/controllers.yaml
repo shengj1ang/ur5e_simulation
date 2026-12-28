@@ -5,43 +5,6 @@
     publish_rate: 125
     root_name: base_link
     tip_name: ee_link
-    # Cutoff of the low pass on the joint velocity, which is differentiated
-    # from the measured position because the velocity Gazebo reports is not the
-    # velocity of the joint - see readJointStates() in
-    # kinematic_chain_controller_base.h. 0 or less turns the filter off.
-    velocity_filter_cutoff: 30.0
-    # Damped least squares inverse velocity kinematics. ik_sigma_min is the
-    # singular value at which damping starts - see the comment on init() in
-    # cartesian_velocity_controller.cpp for the measurements these come from.
-    # max_joint_velocity caps the norm of the joint velocity the solver
-    # returns; <=0 disables it. This is the arm's own limit from the robot
-    # description. It was 1.0, which never fired at a singularity but did
-    # fire tracking a base disturbance - see cartesian_velocity_controller.cpp.
-    ik_sigma_min: 0.05
-    ik_lambda: 0.2
-    max_joint_velocity: 3.14
-    # How far the integrated position command may get ahead of the measured
-    # position, in rad. This is anti-windup for the integrator in
-    # writeVelocityCommands(): with gazebo_ros_control pid gains configured a
-    # joint is a real servo with a torque limit and can fall behind, and
-    # without this the command would keep climbing and the joint would jump
-    # when it caught up. <=0 disables.
-    max_command_lead: 0.1
-    # Model-based position feedforward. The per-joint loop is a spring - its
-    # torque is p*(q_cmd - q) with no integral term - so whatever torque a joint
-    # has to hold shows up as a position error of that torque over p, and the arm
-    # sits 29 mm below where it was told to be. These weights add (G + C qdot)/p
-    # to the position command to cancel it: 1.0 uses the model as it is, 0
-    # disables the term. See computeFeedforwardOffset() in
-    # cartesian_velocity_controller.cpp.
-    ff_gravity: 1.0
-    ff_coriolis: 1.0
-    # The p above. Left unset it is read from
-    # /gazebo_ros_control/pid_gains/<joint>/p, which is the gain the plant is
-    # actually using; with neither, the feedforward switches itself off, which is
-    # the right answer for a kinematically positioned joint. Set it explicitly as
-    # a list of six, root to tip, for anything that is not gazebo_ros_control.
-    # joint_stiffness: [3120.0, 2925.0, 940.0, 70.0, 50.0, 19.0]
 
   # Controller for gazebo (velocity interface on top of a position interface)
   cartesian_velocity_controller_sim:
@@ -49,43 +12,6 @@
     publish_rate: 125
     root_name: base_link
     tip_name: ee_link
-    # Cutoff of the low pass on the joint velocity, which is differentiated
-    # from the measured position because the velocity Gazebo reports is not the
-    # velocity of the joint - see readJointStates() in
-    # kinematic_chain_controller_base.h. 0 or less turns the filter off.
-    velocity_filter_cutoff: 30.0
-    # Damped least squares inverse velocity kinematics. ik_sigma_min is the
-    # singular value at which damping starts - see the comment on init() in
-    # cartesian_velocity_controller.cpp for the measurements these come from.
-    # max_joint_velocity caps the norm of the joint velocity the solver
-    # returns; <=0 disables it. This is the arm's own limit from the robot
-    # description. It was 1.0, which never fired at a singularity but did
-    # fire tracking a base disturbance - see cartesian_velocity_controller.cpp.
-    ik_sigma_min: 0.05
-    ik_lambda: 0.2
-    max_joint_velocity: 3.14
-    # How far the integrated position command may get ahead of the measured
-    # position, in rad. This is anti-windup for the integrator in
-    # writeVelocityCommands(): with gazebo_ros_control pid gains configured a
-    # joint is a real servo with a torque limit and can fall behind, and
-    # without this the command would keep climbing and the joint would jump
-    # when it caught up. <=0 disables.
-    max_command_lead: 0.1
-    # Model-based position feedforward. The per-joint loop is a spring - its
-    # torque is p*(q_cmd - q) with no integral term - so whatever torque a joint
-    # has to hold shows up as a position error of that torque over p, and the arm
-    # sits 29 mm below where it was told to be. These weights add (G + C qdot)/p
-    # to the position command to cancel it: 1.0 uses the model as it is, 0
-    # disables the term. See computeFeedforwardOffset() in
-    # cartesian_velocity_controller.cpp.
-    ff_gravity: 1.0
-    ff_coriolis: 1.0
-    # The p above. Left unset it is read from
-    # /gazebo_ros_control/pid_gains/<joint>/p, which is the gain the plant is
-    # actually using; with neither, the feedforward switches itself off, which is
-    # the right answer for a kinematically positioned joint. Set it explicitly as
-    # a list of six, root to tip, for anything that is not gazebo_ros_control.
-    # joint_stiffness: [3120.0, 2925.0, 940.0, 70.0, 50.0, 19.0]
 
   # Cartesian state publisher
   cartesian_state_controller:
@@ -93,8 +19,3 @@
     publish_rate: 125
     root_name: base_link
     tip_name: ee_link
-    # Cutoff of the low pass on the joint velocity, which is differentiated
-    # from the measured position because the velocity Gazebo reports is not the
-    # velocity of the joint - see readJointStates() in
-    # kinematic_chain_controller_base.h. 0 or less turns the filter off.
-    velocity_filter_cutoff: 30.0

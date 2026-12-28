@@ -15,24 +15,7 @@ find_package(catkin REQUIRED COMPONENTS
   roscpp
   kdl_parser
   kdl_conversions
-  geometry_msgs
   nav_msgs
-  std_msgs
-  sim_bringup
-  message_generation
-)
-
-add_message_files(
-  FILES
-  InertialFeedforwardState.msg
-  InertiaExperimentSetting.msg
-  InertiaExperimentState.msg
-  OperationalSpaceDynamics.msg
-)
-
-generate_messages(
-  DEPENDENCIES
-  std_msgs
 )
 set(CMAKE_CXX_FLAGS "-O2 -O3 -std=c++11 -mtune=native -fPIC -Wall -Wno-deprecated-declarations")
 
@@ -40,7 +23,6 @@ set(CMAKE_CXX_FLAGS "-O2 -O3 -std=c++11 -mtune=native -fPIC -Wall -Wno-deprecate
 catkin_package(
   INCLUDE_DIRS include
   LIBRARIES sim_cartesian_velocity_control
-  CATKIN_DEPENDS geometry_msgs message_runtime std_msgs sim_bringup
 )
 
 include_directories(include ${catkin_INCLUDE_DIRS})
@@ -54,10 +36,8 @@ add_library(${PROJECT_NAME}
   include/sim_cartesian_velocity_control/kinematic_chain_controller_base.h
   include/sim_cartesian_velocity_control/cartesian_velocity_controller.h
   include/sim_cartesian_velocity_control/cartesian_state_controller.h
-  include/sim_cartesian_velocity_control/cartesian_dynamics_controller.h
   src/cartesian_velocity_controller.cpp
   src/cartesian_state_controller.cpp
-  src/cartesian_dynamics_controller.cpp
 )
 
 add_dependencies(${PROJECT_NAME} ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
@@ -67,18 +47,3 @@ add_dependencies(${PROJECT_NAME} ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EX
 #   ${catkin_LIBRARIES}
 # )
 target_link_libraries(${PROJECT_NAME} ${catkin_LIBRARIES})
-
-#############
-## Testing ##
-#############
-
-# The six-axis base feedforward builds on two KDL identities - per-segment
-# external wrenches reproducing a uniform field, and gravity torque being
-# linear in the field - and both are easy to get subtly wrong. These pin them
-# against answers known independently of the controller, with no simulator.
-if(CATKIN_ENABLE_TESTING)
-  catkin_add_gtest(test_inertial_wrench test/test_inertial_wrench.cpp)
-  if(TARGET test_inertial_wrench)
-    target_link_libraries(test_inertial_wrench ${catkin_LIBRARIES})
-  endif()
-endif()
