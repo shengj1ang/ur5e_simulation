@@ -53,12 +53,11 @@
          joints, and a UR5e parked outside a URDF window just makes MoveIt
          refuse to plan from its own start state.
 
-         So the branch is held one level down instead, by joint_min/joint_max
-         on the Cartesian controller - see limitToJointRange() and
-         sim_vel_controller.yaml. That guard runs during Cartesian operation,
-         which is the phase where the branch actually matters, and it leaves
-         the trajectory controller free to bring the arm in from wherever it
-         spawned. The windows live there, not here.
+         So nothing here holds the branch, and the original Cartesian velocity
+         controller has no joint limits either. To hold it during Cartesian
+         operation, narrow joint_min/joint_max in sim_velocity_guard/config,
+         which leaves the trajectory controller free to bring the arm in from
+         wherever it spawned.
 
          The +-3.0 below stays for the reason it was written: a span under
          2*pi stops a wrist winding a full turn into its limit. 3.0 rad is 172

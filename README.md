@@ -8,7 +8,7 @@ a MoveIt configuration for it, and three different ways of driving the arm:
 | Mode | Package | Idea |
 |---|---|---|
 | Joint trajectory | `sim_moveit_config` | Standard `JointTrajectoryController`, commanded by MoveIt. |
-| Cartesian admittance | `sim_admittance_control` | Force-driven compliant motion: a mass-damper-spring model turns an external wrench into a Cartesian velocity. |
+| Cartesian admittance | `sim_admittance_control` | A mass-damper-spring model pulls the end effector to a target pose, with the IMU's acceleration as the disturbance input, and outputs a Cartesian velocity. **It does not respond to external force** (§4.3). |
 | Cartesian PID | `sim_pid_control` | Feedforward + feedback pose tracking (`K_p`/`K_i`/`K_d` plus the `N_p`/`N_d` feedforward terms). |
 
 Both Cartesian controllers are *nodes*. Neither talks to Gazebo directly — they
@@ -298,7 +298,8 @@ Topics:
 |---|---|---|
 | `/sim_cartesian_velocity_controller_sim/command_cart_vel` | in | commanded end-effector twist |
 | `/sim_cartesian_velocity_controller_sim/ee_state` | out | current end-effector state |
-| `/ft_sensor/data` | in | external wrench for the admittance controller |
+| `/imu2` | in | acceleration used by the admittance controller |
+| `/ft_sensor/data` | in | external wrench; the admittance node reads it but does not use it |
 
 The kinematic chain used by the plugin is `base_link` → `ee_link` at 125 Hz
 (`sim_vel_controller.yaml` in each control package).
@@ -316,6 +317,11 @@ The kinematic chain used by the plugin is `base_link` → `ee_link` at 125 Hz
   the arm keeps moving at the last twist it received. Always put the guard from
   [§4.6](#46-safety-limits) in front of it, and set the safety limits in the UR
   control box.
+* **Admittance control does not respond to external force.** The node subscribes
+  to `/ft_sensor/data`, but computes its acceleration only from the pose error,
+  the damping and the acceleration on `/imu2`. With 50 N applied, the end effector
+  did not react at all. It does hold a pose and follow `/now_equilibrium` (with
+  `frame_id` set to `adm`), about 5 mm off in steady state.
 * The IK is undamped. Do not start near a singularity, which includes the fully
   extended pose the bringup leaves the arm in.
 

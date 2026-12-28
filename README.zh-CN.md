@@ -8,7 +8,7 @@ UR5e 机械臂 + Robotiq 85 夹爪 + 四自由度龙门底座的 Gazebo 仿真�
 | 方式 | 所在包 | 原理 |
 |---|---|---|
 | 关节轨迹 | `sim_moveit_config` | 标准 `JointTrajectoryController`，由 MoveIt 下发轨迹。 |
-| 笛卡尔导纳控制 | `sim_admittance_control` | 力驱动的柔顺运动：用质量-阻尼-弹簧模型把外力/力矩转换成笛卡尔速度。 |
+| 笛卡尔导纳控制 | `sim_admittance_control` | 用质量-阻尼-弹簧模型把末端拉向目标位姿，并把 IMU 测到的加速度作为扰动输入，输出笛卡尔速度。**不响应外力**（见 4.3）。 |
 | 笛卡尔 PID 控制 | `sim_pid_control` | 前馈 + 反馈的位姿跟踪（`K_p`/`K_i`/`K_d` 加上 `N_p`/`N_d` 前馈项）。 |
 
 两个笛卡尔控制器都是**普通节点**，它们并不直接和 Gazebo 打交道：节点只发布笛卡尔
@@ -272,7 +272,8 @@ roslaunch sim_admittance_control admittance_controller.launch
 |---|---|---|
 | `/sim_cartesian_velocity_controller_sim/command_cart_vel` | 输入 | 末端速度指令 |
 | `/sim_cartesian_velocity_controller_sim/ee_state` | 输出 | 末端当前状态 |
-| `/ft_sensor/data` | 输入 | 导纳控制用的外部力/力矩 |
+| `/imu2` | 输入 | 导纳控制用的加速度 |
+| `/ft_sensor/data` | 输入 | 外部力/力矩。导纳节点会读取，但没有用于计算 |
 
 插件使用的运动链是 `base_link` → `ee_link`，频率 125 Hz（见各控制包里的
 `sim_vel_controller.yaml`）。
@@ -286,6 +287,9 @@ roslaunch sim_admittance_control admittance_controller.launch
 * 真机版 `CartesianVelocityController` **没有指令超时，也不检查关节限位**：上位节点退出或
   断网后，机械臂会按最后一条速度指令一直运动。用它时必须串上 [§4.6](#46-安全限制) 的保护
   节点，并设好 UR 控制柜的安全限制。
+* **导纳控制不响应外力。** 节点订阅了 `/ft_sensor/data`，但计算加速度时只用了位姿误差、阻尼和
+  `/imu2` 的加速度。实测加 50 N，末端没有任何反应。它能保持位姿、跟随 `/now_equilibrium`
+  （`frame_id` 要写 `adm`），稳态偏差约 5 mm。
 * IK 不带阻尼，不要在奇异位形附近启动，包括 bringup 刚起来时的完全伸直位姿。
 
 ### 4.4 关节空间补偿
