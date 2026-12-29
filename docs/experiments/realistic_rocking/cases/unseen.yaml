@@ -1,0 +1,8 @@
+# Seeds nobody looked at before: the three used elsewhere were picked because their
+# statistics are closest to the real robot's, and the settings were chosen on them.
+seeds: [7, 8, 9]
+cases:
+  - {name: unseen_locked, motion: {}, method: null}
+  - {name: unseen_d20_extrapolate_0, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.0}}
+  - {name: unseen_d20_lead_0.01, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}
+  - {name: unseen_d20_lead_0.02, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.02, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}

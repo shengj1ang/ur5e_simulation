@@ -1,0 +1,5 @@
+# config/demo.yaml's wider limits for ten times the rocking, and fast.yaml.
+future_tolerance_s: 0.03        # s
+max_joint_speed: 6.0            # rad/s; a UR5e joint can do 3.14
+max_following_error: 0.6        # rad
+max_base_acceleration: 100.0    # m/s^2

@@ -1,7 +1,8 @@
 # The four panes of the two videos. Same seed, so the base moves identically.
+# The compensation is the final combination, on data like the real relay's.
 seeds: [23]
 cases:
   - {name: x10_off, motion: {scale: 10.0}, method: null}
-  - {name: x10_on, motion: {scale: 10.0}, method: {predictor: extrapolate, lead_s: 0.02, extra_config: ../../../../sim_joint_compensation/config/demo.yaml}}
+  - {name: x10_on, motion: {scale: 10.0, degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: video_x10.yaml}}
   - {name: x1_off, motion: {scale: 1.0}, method: null}
-  - {name: x1_on, motion: {scale: 1.0}, method: {predictor: extrapolate, lead_s: 0.02}}
+  - {name: x1_on, motion: {scale: 1.0, degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}

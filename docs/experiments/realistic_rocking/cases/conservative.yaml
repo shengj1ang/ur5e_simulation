@@ -1,0 +1,4 @@
+# First run on the real robot: no lead, slow joints, early stops.
+future_tolerance_s: 0.03        # s
+max_joint_speed: 0.3            # rad/s
+max_following_error: 0.1        # rad

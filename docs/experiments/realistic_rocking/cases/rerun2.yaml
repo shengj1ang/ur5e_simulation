@@ -1,0 +1,5 @@
+# baseline.yaml's d20_extrapolate_0.02 with seed 23, again: the first run stopped
+# because the simulator's clock reached the node 23 ms late.
+seeds: [23]
+cases:
+  - {name: d20_extrapolate_0.02, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.02}}
