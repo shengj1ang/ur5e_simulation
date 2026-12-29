@@ -1,0 +1,41 @@
+<launch>
+  <!-- The plant for everything about rocking: Gazebo, the arm on its stock
+       trajectory controller, and the six-axis gantry standing in for the
+       chassis. No MoveIt. The model is lowered so that base_link rests 0.38 m
+       above the ground, 0.19 m ahead of the world origin, which is the point
+       the chassis rocks about. -->
+  <arg name="gui" default="false"/>
+  <arg name="joint_pid_gains" default="true" doc="true: joints are torque-limited servos. false: positioned kinematically"/>
+  <arg name="chassis_gains" default="$(find sim_joint_compensation)/config/stiff_chassis.yaml"
+       doc="gains of the gimbal's position loops; decides how far the arm's reaction tilts the base"/>
+  <arg name="pretty_base" default="false" doc="show a tracked chassis instead of the gantry; looks only"/>
+  <arg name="world" default="$(find sim_joint_compensation)/worlds/rocking.world"/>
+  <arg name="state_publish_rate" default="250" doc="Hz, of the trajectory controller's state; for recording its set point"/>
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world)"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="headless" value="$(eval not arg('gui'))"/>
+    <arg name="use_sim_time" value="true"/>
+  </include>
+  <param name="robot_description"
+         command="$(find xacro)/xacro '$(find sim_description)/urdf/xacro/main.xacro' base_pose_update_rate:=200.0 six_dof_gantry:=true pretty_base:=$(arg pretty_base)"/>
+  <rosparam file="$(find sim_bringup)/config/gazebo_joint_pid_gains.yaml" command="load" if="$(arg joint_pid_gains)"/>
+  <rosparam file="$(find sim_bringup)/config/gantry_velocity_controller_6dof.yaml" command="load"/>
+  <rosparam file="$(arg chassis_gains)" command="load"/>
+  <!-- As with_moveit_new.launch does for this gantry: yaw and shoulder_pan
+       would otherwise ring against each other. -->
+  <rosparam param="gazebo_ros_control/pid_gains/shoulder_pan_joint" if="$(arg joint_pid_gains)">
+    {p: 600.0, i: 0.0, d: 18.0, i_clamp: 0.0}
+  </rosparam>
+  <node pkg="gazebo_ros" type="spawn_model" name="urdf_spawner"
+        args="-urdf -model sim -param robot_description -x 0.19 -y 0 -z -0.88"/>
+  <include file="$(find sim_moveit_config)/launch/sim_gazebo_states.launch"/>
+  <include file="$(find sim_moveit_config)/launch/sim_trajectory_controller.launch"/>
+  <param name="arm_joint_controller/state_publish_rate" value="$(arg state_publish_rate)"/>
+  <node pkg="controller_manager" type="spawner" name="gantry_controller_spawner"
+        args="gantry_velocity_controller gantry_attitude_controller"/>
+  <!-- Gazebo's world, as the parent of the model's own root. -->
+  <node pkg="tf2_ros" type="static_transform_publisher" name="gazebo_world"
+        args="0.19 0 -0.88 0 0 0 gazebo_world world"/>
+</launch>

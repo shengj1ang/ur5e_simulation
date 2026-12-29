@@ -11,10 +11,17 @@ class Fault(Exception):
 
 
 class BaseSample:
-    """Pose and twist of the arm's base, all in world."""
+    """Pose and twist of the arm's base, all in world.
 
-    def __init__(self, stamp, position, rotation, linear, angular):
+    `stamp` is when the pose was true, `received` when it got here; they only
+    differ when an estimator has corrected the stamp. `ahead`, if there is one,
+    maps seconds to the (position, rotation) a model expects by then.
+    """
+
+    def __init__(self, stamp, position, rotation, linear, angular, received=None, ahead=None):
         self.stamp = float(stamp)
+        self.received = self.stamp if received is None else float(received)
+        self.ahead = ahead
         self.position = np.asarray(position, dtype=float)
         self.rotation = np.asarray(rotation, dtype=float)
         self.linear = np.asarray(linear, dtype=float)
@@ -39,6 +46,7 @@ class JointCompensator:
         self.max_base_acceleration = float(settings["max_base_acceleration"])
         self.sigma_min = float(settings["sigma_min"])
         self.max_damping = float(settings["max_damping"])
+        self.commands = []                      # the last three, newest first
         self.active = False
         self.fallbacks = 0
 
@@ -69,6 +77,7 @@ class JointCompensator:
         self.servo_offset = offset
         self.q = q_measured.copy()              # nominal, before the residual
         self.residual = np.zeros(6)
+        self.commands = [np.array(q_commanded, dtype=float)]
         self.predictor.reset(q_measured.copy())
         self.fallbacks = 0
         self.active = True
@@ -78,7 +87,7 @@ class JointCompensator:
 
     def step(self, now, base, q_measured, q_stamp):
         """The joint command for this cycle. Raises Fault when it must stop."""
-        for name, stamp in (("base", base.stamp), ("joint", q_stamp)):
+        for name, stamp in (("base", base.received), ("joint", q_stamp)):
             if not -self.period <= now - stamp <= self.stale:
                 raise Fault("%s state is %.3f s old" % (name, now - stamp))
         following = np.max(np.abs(self.q + self.residual - q_measured))
@@ -114,7 +123,16 @@ class JointCompensator:
         command = np.clip(last + move + self.servo_offset, self.joint_min, self.joint_max)
         self.residual = residual
         self.q = command - self.servo_offset - residual
+        self.commands = [command] + self.commands[:2]
         return command
+
+    def command_velocity(self):
+        """Joint speed at the newest command, from the last three of them."""
+        c = self.commands
+        if len(c) < 3:
+            return np.zeros(6)
+        speed = (3.0 * c[0] - 4.0 * c[1] + c[2]) / (2.0 * self.period)
+        return np.clip(speed, -self.max_speed, self.max_speed)
 
     def _predict(self, lead):
         extrapolated = self.fallback.step(self.history, lead)

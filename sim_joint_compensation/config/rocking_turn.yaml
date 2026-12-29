@@ -1,0 +1,10 @@
+# Turning on the spot, loaded on top of rocking.yaml. The chassis rocks only
+# while its tracks are turning. Units are in the names.
+duration_s: 14.0
+turn:
+  start_s: 2.0                  # when the 0 -> rate command is given
+  duration_s: 7.0
+  rate_rad_s: 0.25
+  dead_time_s: 0.60             # the tracks stick before they slip
+  ring_hz: 1.3
+  damping: 0.55                 # 1.13 of overshoot; the simulated yaw axis adds about 0.12

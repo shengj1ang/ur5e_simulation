@@ -1,0 +1,14 @@
+# Position loops of the gimbal that stands in for the chassis, loaded by
+# rocking_sim.launch only; sim_bringup's own gains are untouched. N m/rad,
+# N m/(rad s), N m s/rad, N m.
+#
+# On the real robot, moving the arm with the tracks at rest tilts the chassis by
+# 0.005 to 0.03 deg; the arm's weight shifting by 60 N m then means at least
+# 1.2e5 N m/rad. The gains in gantry_velocity_controller_6dof.yaml give 4e3 and
+# let the arm's reaction tilt the base by 3 to 6 mrad. More damping than this
+# makes the light gimbal links chatter at the 0.5 ms step of worlds/rocking.world.
+gazebo_ros_control:
+  pid_gains:
+    r_joint:     {p: 20000, i: 20000, d: 20, i_clamp: 200}
+    pitch_joint: {p: 120000, i: 120000, d: 200, i_clamp: 300}
+    roll_joint:  {p: 120000, i: 120000, d: 200, i_clamp: 300}

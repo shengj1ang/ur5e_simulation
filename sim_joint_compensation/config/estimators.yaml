@@ -1,0 +1,33 @@
+# Optional filters on the base odometry, loaded by joint_compensation.launch.
+# Nothing here is used while `estimator` is none. Units are in the names.
+estimator: none                 # none, butterworth, kalman or oscillator
+
+# The real sampling times, recovered from arrival times: the frame period and
+# the mean delay from a frame being taken to it arriving.
+sample_clock: {enabled: false, period_s: 0.005, delay_s: 0.0}
+
+# base_link in the frame the odometry reports. Zeros: it reports base_link.
+mount_xyz_m: [0.0, 0.0, 0.0]
+mount_rpy_rad: [0.0, 0.0, 0.0]  # roll, pitch, yaw; applied Z-Y-X
+
+send_velocity: false            # give every trajectory point a velocity
+
+estimators:
+  butterworth: {cutoff_hz: 8.0}
+  kalman:                       # constant acceleration, white jerk
+    noise_position_m: 0.0003
+    noise_angle_rad: 0.0005
+    jerk_position_m_s3: 0.08
+    jerk_angle_rad_s3: 0.2
+  oscillator:                   # slow drift + damped swing + fast vibration
+    noise_position_m: 0.0001
+    noise_angle_rad: 0.0001
+    swing_hz: 1.27
+    swing_damping: 0.07
+    drift_position_m_s2: 0.003  # white acceleration driving each part,
+    drift_angle_rad_s2: 0.006   # per square root of Hz
+    swing_position_m_s2: 0.02
+    swing_angle_rad_s2: 0.04
+    vibration_hz: 5.0           # above this it is forgotten, not predicted
+    vibration_position_m: 0.0005
+    vibration_angle_rad: 0.001

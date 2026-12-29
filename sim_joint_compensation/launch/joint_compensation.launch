@@ -3,15 +3,28 @@
        to be up already. It starts disabled:
          rosservice call /joint_compensator/enable "data: true" -->
   <arg name="real" default="false"/>
-  <arg name="predictor" default="extrapolate" doc="extrapolate or base_forward"/>
+  <arg name="predictor" default="extrapolate" doc="extrapolate, base_forward or oscillator"/>
   <arg name="lead_s" default="" doc="overrides the config file's lead_s"/>
   <arg name="model" default="$(find sim_joint_compensation)/config/models/base_forward_y_50hz.json"/>
   <arg name="controller" default="$(eval '/scaled_pos_joint_traj_controller' if arg('real') else '/arm_joint_controller')"/>
   <arg name="base_odom" default="/base_pose_ground_truth"/>
+  <!-- Off unless asked for; what they do is in config/estimators.yaml. -->
+  <arg name="estimator" default="$(eval 'oscillator' if arg('predictor') == 'oscillator' else 'none')" doc="none, butterworth, kalman or oscillator"/>
+  <arg name="base_delay_s" default="" doc="known delay of base_odom; sets the sample clock going"/>
+  <arg name="send_velocity" default="false"/>
+  <arg name="rate_hz" default="" doc="overrides the config file's rate_hz"/>
+  <arg name="extra_config" default="" doc="one more yaml, loaded last"/>
 
   <node pkg="sim_joint_compensation" type="joint_compensator_node.py" name="joint_compensator" output="screen">
     <rosparam file="$(find sim_joint_compensation)/config/sim.yaml" command="load"/>
     <rosparam file="$(find sim_joint_compensation)/config/real.yaml" command="load" if="$(arg real)"/>
+    <rosparam file="$(find sim_joint_compensation)/config/estimators.yaml" command="load"/>
+    <param name="estimator" value="$(arg estimator)"/>
+    <param name="send_velocity" value="$(arg send_velocity)"/>
+    <param name="rate_hz" value="$(arg rate_hz)" if="$(eval arg('rate_hz') != '')"/>
+    <param name="sample_clock/enabled" value="true" if="$(eval arg('base_delay_s') != '')"/>
+    <param name="sample_clock/delay_s" value="$(arg base_delay_s)" if="$(eval arg('base_delay_s') != '')"/>
+    <rosparam file="$(arg extra_config)" command="load" if="$(eval arg('extra_config') != '')"/>
     <param name="lead_s" value="$(arg lead_s)" if="$(eval arg('lead_s') != '')"/>
     <param name="predictor" value="$(arg predictor)"/>
     <param name="model" value="$(arg model)"/>

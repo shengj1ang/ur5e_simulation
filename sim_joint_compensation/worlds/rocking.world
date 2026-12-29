@@ -1,0 +1,235 @@
+<?xml version="1.0" ?>
+<!-- A clean floor under the chassis. The floor is only a picture: the hidden
+     gantry's rails run below it, and a colliding ground would push them out. -->
+<sdf version="1.6">
+  <world name="default">
+    <scene>
+      <ambient>0.42 0.43 0.45 1</ambient>
+      <background>0.80 0.84 0.88 1</background>
+      <shadows>true</shadows>
+      <grid>false</grid>
+    </scene>
+    <light name="key" type="directional">
+      <cast_shadows>true</cast_shadows>
+      <pose>3 -3 6 0 0 0</pose>
+      <diffuse>0.62 0.61 0.58 1</diffuse>
+      <specular>0.25 0.25 0.25 1</specular>
+      <direction>-0.45 0.40 -0.80</direction>
+    </light>
+    <light name="fill" type="directional">
+      <cast_shadows>false</cast_shadows>
+      <pose>-3 4 4 0 0 0</pose>
+      <diffuse>0.24 0.25 0.28 1</diffuse>
+      <specular>0 0 0 1</specular>
+      <direction>0.6 -0.5 -0.5</direction>
+    </light>
+    <model name="floor">
+      <static>true</static>
+      <link name="slab">
+        <pose>0 0 -0.005 0 0 0</pose>
+        <visual name="slab">
+          <cast_shadows>false</cast_shadows>
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>30 30 0.01</size></box></geometry>
+          <material><ambient>0.50 0.52 0.55 1</ambient><diffuse>0.50 0.52 0.55 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="pad">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 0 0.0052 0 0 0</pose>
+          <geometry><box><size>3.0 2.0 0.001</size></box></geometry>
+          <material><ambient>0.27 0.29 0.32 1</ambient><diffuse>0.27 0.29 0.32 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x0">
+          <cast_shadows>false</cast_shadows>
+          <pose>-1.25 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x1">
+          <cast_shadows>false</cast_shadows>
+          <pose>-1.00 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x2">
+          <cast_shadows>false</cast_shadows>
+          <pose>-0.75 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x3">
+          <cast_shadows>false</cast_shadows>
+          <pose>-0.50 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x4">
+          <cast_shadows>false</cast_shadows>
+          <pose>-0.25 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x5">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.00 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x6">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.25 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x7">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.50 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x8">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.75 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x9">
+          <cast_shadows>false</cast_shadows>
+          <pose>1.00 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x10">
+          <cast_shadows>false</cast_shadows>
+          <pose>1.25 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="x11">
+          <cast_shadows>false</cast_shadows>
+          <pose>1.50 0 0.0058 0 0 0</pose>
+          <geometry><box><size>0.004 2.0 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="y0">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 -0.75 0.0058 0 0 0</pose>
+          <geometry><box><size>3.0 0.004 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="y1">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 -0.50 0.0058 0 0 0</pose>
+          <geometry><box><size>3.0 0.004 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="y2">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 -0.25 0.0058 0 0 0</pose>
+          <geometry><box><size>3.0 0.004 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="y3">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 0.00 0.0058 0 0 0</pose>
+          <geometry><box><size>3.0 0.004 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="y4">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 0.25 0.0058 0 0 0</pose>
+          <geometry><box><size>3.0 0.004 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="y5">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 0.50 0.0058 0 0 0</pose>
+          <geometry><box><size>3.0 0.004 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="y6">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 0.75 0.0058 0 0 0</pose>
+          <geometry><box><size>3.0 0.004 0.001</size></box></geometry>
+          <material><ambient>0.40 0.42 0.45 1</ambient><diffuse>0.40 0.42 0.45 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="e0">
+          <cast_shadows>false</cast_shadows>
+          <pose>-1.3 0 0.0060 0 0 0</pose>
+          <geometry><box><size>0.02 2 0.001</size></box></geometry>
+          <material><ambient>0.90 0.45 0.10 1</ambient><diffuse>0.90 0.45 0.10 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="e1">
+          <cast_shadows>false</cast_shadows>
+          <pose>1.7 0 0.0060 0 0 0</pose>
+          <geometry><box><size>0.02 2 0.001</size></box></geometry>
+          <material><ambient>0.90 0.45 0.10 1</ambient><diffuse>0.90 0.45 0.10 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="e2">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 -1 0.0060 0 0 0</pose>
+          <geometry><box><size>3.02 0.02 0.001</size></box></geometry>
+          <material><ambient>0.90 0.45 0.10 1</ambient><diffuse>0.90 0.45 0.10 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="e3">
+          <cast_shadows>false</cast_shadows>
+          <pose>0.2 1 0.0060 0 0 0</pose>
+          <geometry><box><size>3.02 0.02 0.001</size></box></geometry>
+          <material><ambient>0.90 0.45 0.10 1</ambient><diffuse>0.90 0.45 0.10 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+        </visual>
+        <visual name="shade0">
+          <cast_shadows>false</cast_shadows>
+          <pose>0 0 0.0066 0 0 0</pose>
+          <geometry><box><size>1.22 0.94 0.0002</size></box></geometry>
+          <material><ambient>0.03 0.03 0.04 1</ambient><diffuse>0.03 0.03 0.04 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+          <transparency>0.84</transparency>
+        </visual>
+        <visual name="shade1">
+          <cast_shadows>false</cast_shadows>
+          <pose>0 0 0.0068 0 0 0</pose>
+          <geometry><box><size>1.16 0.88 0.0002</size></box></geometry>
+          <material><ambient>0.03 0.03 0.04 1</ambient><diffuse>0.03 0.03 0.04 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+          <transparency>0.84</transparency>
+        </visual>
+        <visual name="shade2">
+          <cast_shadows>false</cast_shadows>
+          <pose>0 0 0.0070 0 0 0</pose>
+          <geometry><box><size>1.10 0.82 0.0002</size></box></geometry>
+          <material><ambient>0.03 0.03 0.04 1</ambient><diffuse>0.03 0.03 0.04 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+          <transparency>0.84</transparency>
+        </visual>
+        <visual name="shade3">
+          <cast_shadows>false</cast_shadows>
+          <pose>0 0 0.0072 0 0 0</pose>
+          <geometry><box><size>1.04 0.76 0.0002</size></box></geometry>
+          <material><ambient>0.03 0.03 0.04 1</ambient><diffuse>0.03 0.03 0.04 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+          <transparency>0.84</transparency>
+        </visual>
+        <visual name="shade4">
+          <cast_shadows>false</cast_shadows>
+          <pose>0 0 0.0074 0 0 0</pose>
+          <geometry><box><size>0.98 0.70 0.0002</size></box></geometry>
+          <material><ambient>0.03 0.03 0.04 1</ambient><diffuse>0.03 0.03 0.04 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+          <transparency>0.84</transparency>
+        </visual>
+        <visual name="shade5">
+          <cast_shadows>false</cast_shadows>
+          <pose>0 0 0.0076 0 0 0</pose>
+          <geometry><box><size>0.92 0.64 0.0002</size></box></geometry>
+          <material><ambient>0.03 0.03 0.04 1</ambient><diffuse>0.03 0.03 0.04 1</diffuse><specular>0.02 0.02 0.02 1</specular></material>
+          <transparency>0.84</transparency>
+        </visual>
+      </link>
+    </model>
+    <!-- ODE's exact solver. The default, quick, stops iterating before this
+         18-joint chain has converged: with the arm held still in its working
+         pose shoulder_lift then carries 57 N m where gravity asks for 34, and
+         the compensation shakes at 12 Hz with nothing disturbing it. -->
+    <physics type="ode">
+      <max_step_size>0.0005</max_step_size>
+      <real_time_factor>1</real_time_factor>
+      <real_time_update_rate>2000</real_time_update_rate>
+      <ode><solver><type>world</type></solver></ode>
+    </physics>
+  </world>
+</sdf>

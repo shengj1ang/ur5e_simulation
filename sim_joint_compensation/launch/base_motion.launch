@@ -1,0 +1,36 @@
+<launch>
+  <!-- The base's motion, and optionally its degraded odometry on
+       /degraded_base_odometry/odom. Start it with
+         rosservice call /realistic_base_motion/start -->
+  <arg name="scale" default="1.0"/>
+  <arg name="seed" default="23"/>
+  <arg name="turn" default="false" doc="turn on the spot instead of rocking in place"/>
+  <arg name="replay_csv" default="" doc="measured motion; see docs/experiments/realistic_rocking"/>
+  <arg name="autostart" default="false"/>
+  <arg name="repeat" default="false"/>
+  <arg name="duration_s" default="" doc="overrides the config file's duration_s"/>
+  <arg name="degraded" default="false"/>
+  <arg name="delay_s" default="0.020"/>
+  <arg name="mount_xyz_m" default="[0.0, 0.0, 0.0]"/>
+  <arg name="mount_rpy_rad" default="[0.0, 0.0, 0.0]"/>
+
+  <!-- clear_params: a turn's settings must not outlive the turn. -->
+  <node pkg="sim_joint_compensation" type="realistic_base_motion.py" name="realistic_base_motion" output="screen" clear_params="true">
+    <rosparam file="$(find sim_joint_compensation)/config/rocking.yaml" command="load"/>
+    <rosparam file="$(find sim_joint_compensation)/config/rocking_turn.yaml" command="load" if="$(arg turn)"/>
+    <param name="duration_s" value="$(arg duration_s)" if="$(eval arg('duration_s') != '')"/>
+    <param name="scale" value="$(arg scale)"/>
+    <param name="seed" value="$(arg seed)"/>
+    <param name="replay_csv" type="str" value="$(arg replay_csv)"/>
+    <param name="autostart" value="$(arg autostart)"/>
+    <param name="repeat" value="$(arg repeat)"/>
+  </node>
+  <node pkg="sim_joint_compensation" type="degraded_base_odometry.py" name="degraded_base_odometry"
+        output="screen" clear_params="true" if="$(arg degraded)">
+    <rosparam file="$(find sim_joint_compensation)/config/degraded_odometry.yaml" command="load"/>
+    <param name="delay_s" value="$(arg delay_s)"/>
+    <param name="seed" value="$(arg seed)"/>
+    <rosparam param="mount_xyz_m" subst_value="true">$(arg mount_xyz_m)</rosparam>
+    <rosparam param="mount_rpy_rad" subst_value="true">$(arg mount_rpy_rad)</rosparam>
+  </node>
+</launch>

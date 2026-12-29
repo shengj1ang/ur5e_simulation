@@ -1,0 +1,48 @@
+# Rocking of a tracked base while it turns; used by realistic_base_motion.py and
+# evaluate_rocking.py. Units are in the names: m, rad, s, Hz. The numbers follow
+# the statistics of the real base, see docs/experiments/realistic_rocking.
+
+seed: 23                        # same seed, same trajectory
+duration_s: 60.0
+sample_rate_hz: 200.0
+ramp_s: 2.0                     # fade in and out, so it starts and ends at rest
+angle_limit_rad: 0.14           # smooth limit per angle; the gimbal stops at 0.15
+
+# base_link relative to the pivot: the point on the ground under the centre of
+# the chassis, between the tracks. x forward, y left, z up.
+arm_base_from_pivot_m: [0.19, 0.0, 0.38]
+# Motion-capture body relative to the same pivot; only used for scoring.
+marker_from_pivot_m: [-0.37, 0.0, 0.97]
+# The simulated gimbal under base_link. A property of the robot model.
+gimbal_below_base_m: 0.05
+
+# Calm - burst - calm, shared by the three angles. The envelope is
+# exp(spread * g(t)) with g a unit-variance process below cutoff_hz.
+envelope: {spread: 0.45, cutoff_hz: 0.12}
+
+pitch:
+  band_std_rad: 0.0035          # 0.5-4 Hz standard deviation
+  centre_hz: 1.27
+  damping: 0.07                 # of the resonator that shapes the noise
+  vibration_hz: 6.5             # track vibration: the part that cannot be
+  vibration_std_rad: 0.0012     # predicted. Inferred from the 50 and 100 ms R^2
+  slow_std_rad: 0.0018          # slow tilt while turning
+  slow_cutoff_hz: 0.3
+roll:
+  band_std_rad: 0.0011
+  centre_hz: 1.27
+  damping: 0.07
+  vibration_hz: 6.5
+  vibration_std_rad: 0.00036
+  slow_std_rad: 0.0056
+  slow_cutoff_hz: 0.3
+  pitch_correlation: 0.5
+yaw:
+  std_rad: 0.003
+  centre_hz: 1.30
+  damping: 0.07
+  pitch_correlation: 0.5
+
+# A file with measured motion replaces everything above; the format is in
+# docs/experiments/realistic_rocking/README.zh-CN.md.
+replay_csv: ""

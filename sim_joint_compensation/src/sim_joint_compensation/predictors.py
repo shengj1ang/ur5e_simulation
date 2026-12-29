@@ -9,6 +9,8 @@ import json
 
 import numpy as np
 
+from sim_joint_compensation.kinematics import rotation_log
+
 
 class History:
     """The last `length` control cycles, newest at index 0."""
@@ -19,12 +21,14 @@ class History:
 
     def clear(self):
         self.count = 0
+        self.base = None                                 # the newest BaseSample
         self.position = np.zeros((self.length, 3))       # base, world, m
         self.velocity = np.zeros((self.length, 3))       # base, world, m/s
         self.angular_velocity = np.zeros((self.length, 3))   # base, world, rad/s
         self.q = np.zeros((self.length, 6))              # measured, rad
 
     def push(self, base, q):
+        self.base = base
         for buffer, value in ((self.position, base.position),
                               (self.velocity, base.linear),
                               (self.angular_velocity, base.angular),
@@ -128,4 +132,17 @@ class BaseForward(Predictor):
         return Prediction(base_delta)
 
 
-PREDICTORS = {"extrapolate": Extrapolate, "base_forward": BaseForward}
+class Oscillator(Predictor):
+    """Lets the chassis swing on: the base goes where the oscillator model that
+    filtered its pose expects it. Needs `estimator: oscillator`."""
+
+    def step(self, history, lead):
+        base = history.base
+        if base is None or base.ahead is None:
+            return Prediction(np.zeros(6), valid=False)
+        position, rotation = base.ahead(lead)
+        return Prediction(np.concatenate((position - base.position,
+                                          rotation_log(rotation @ base.rotation.T))))
+
+
+PREDICTORS = {"extrapolate": Extrapolate, "base_forward": BaseForward, "oscillator": Oscillator}

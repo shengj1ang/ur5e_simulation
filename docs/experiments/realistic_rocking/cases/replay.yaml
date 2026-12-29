@@ -1,0 +1,6 @@
+# A measured motion instead of a generated one. The example file is generated;
+# put a real recording in its place.
+seeds: [23]
+cases:
+  - {name: replay_locked, motion: {replay_csv: ../../../../sim_joint_compensation/config/replay_example.csv}, method: null}
+  - {name: replay_extrapolate_0.02, motion: {replay_csv: ../../../../sim_joint_compensation/config/replay_example.csv}, method: {predictor: extrapolate, lead_s: 0.02}}

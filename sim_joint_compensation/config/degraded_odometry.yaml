@@ -1,0 +1,12 @@
+# degraded_base_odometry.py: base odometry as imperfect as the real relay's.
+# Units are in the names.
+delay_s: 0.020                  # frame taken -> frame published
+jitter_s: 0.0015                # half-normal, on top of the delay
+burst_chance: 0.01              # per frame: the start of a burst
+burst_frames: 4                 # frames that then arrive together
+position_noise_m: 0.00005
+angle_noise_rad: 0.00005
+min_interval_s: 0.001           # shortest arrival interval a twist is divided by
+# Report a chassis frame that carries base_link here, instead of base_link.
+mount_xyz_m: [0.0, 0.0, 0.0]
+mount_rpy_rad: [0.0, 0.0, 0.0]  # roll, pitch, yaw; applied Z-Y-X

@@ -14,8 +14,10 @@ from std_srvs.srv import SetBool, SetBoolResponse
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from sim_joint_compensation.compensator import BaseSample, Fault, JointCompensator
+from sim_joint_compensation.estimators import ESTIMATORS, SampleClock, mount
 from sim_joint_compensation.kinematics import Chain, quaternion_matrix
 from sim_joint_compensation.predictors import PREDICTORS
+from sim_joint_compensation.rocking import matrices
 
 
 class Node:
@@ -28,6 +30,18 @@ class Node:
         predictor = PREDICTORS[settings["predictor"]](self.rate_hz, settings.get("model"))
         self.core = JointCompensator(chain, predictor, settings)
         self.twist_in_world = settings["base_twist_frame"] == "world"
+        # Everything below is off unless the parameters ask for it.
+        kind = settings.get("estimator", "none")
+        if settings["predictor"] == "oscillator" and kind != "oscillator":
+            raise ValueError("predictor oscillator needs estimator oscillator")
+        self.estimator = None if kind == "none" else ESTIMATORS[kind](settings["estimators"][kind])
+        clock = settings.get("sample_clock", {})
+        self.clock = (SampleClock(clock["period_s"], clock["delay_s"])
+                      if clock.get("enabled", False) else None)
+        offset = np.array(settings.get("mount_xyz_m", [0.0] * 3), dtype=float)
+        angles = np.array(settings.get("mount_rpy_rad", [0.0] * 3), dtype=float)
+        self.mount = (offset, matrices(*angles)) if np.any(offset) or np.any(angles) else None
+        self.send_velocity = bool(settings.get("send_velocity", False))
         self.lock = threading.Lock()
         self.base = self.joint_state = self.controller = None
         self.last_now = 0.0
@@ -54,8 +68,15 @@ class Node:
         linear, angular = np.array([v.x, v.y, v.z]), np.array([w.x, w.y, w.z])
         if not self.twist_in_world:
             linear, angular = rotation @ linear, rotation @ angular
-        self.base = BaseSample(msg.header.stamp.to_sec(), [p.x, p.y, p.z],
-                               rotation, linear, angular)
+        stamp, position = msg.header.stamp.to_sec(), np.array([p.x, p.y, p.z])
+        if self.mount:
+            position, rotation, linear, angular = mount(position, rotation, linear, angular,
+                                                        *self.mount)
+        taken = self.clock(stamp) if self.clock else stamp
+        if self.estimator:
+            self.base = self.estimator.update(taken, stamp, position, rotation)
+        else:
+            self.base = BaseSample(taken, position, rotation, linear, angular, stamp)
 
     def on_joints(self, msg):
         by_name = dict(zip(msg.name, msg.position))
@@ -79,7 +100,7 @@ class Node:
                 return SetBoolResponse(True, "already enabled")
             now = rospy.get_time()
             for name, sample, limit in (
-                    ("base", self.base and self.base.stamp, self.core.stale),
+                    ("base", self.base and self.base.received, self.core.stale),
                     ("joint", self.joint_state and self.joint_state[0], self.core.stale),
                     ("controller", self.controller and self.controller[0], 0.5)):
                 if sample is None or now - sample > limit:
@@ -116,12 +137,16 @@ class Node:
         self.publish(command)
 
     def publish(self, command):
-        # Positions only, and a stamp of zero: the controller starts now and
+        # One point, and a stamp of zero: the controller starts now and
         # interpolates. If this node dies, that one point is the end of the
-        # trajectory and the controller holds it.
+        # trajectory and the controller holds it. With a velocity the
+        # interpolation is a cubic, so the speed no longer jumps every period.
         out = JointTrajectory(joint_names=self.joints)
-        out.points = [JointTrajectoryPoint(positions=command.tolist(),
-                                           time_from_start=rospy.Duration(self.core.period))]
+        point = JointTrajectoryPoint(positions=command.tolist(),
+                                     time_from_start=rospy.Duration(self.core.period))
+        if self.send_velocity:
+            point.velocities = self.core.command_velocity().tolist()
+        out.points = [point]
         self.command.publish(out)
         for publisher, values in ((self.nominal, self.core.q), (self.residual, self.core.residual)):
             message = JointState(name=self.joints, position=values.tolist())
