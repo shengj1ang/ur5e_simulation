@@ -3,6 +3,7 @@
 
     <xacro:arg name="base_pose_update_rate" default="50.0" />
     <xacro:arg name="six_dof_gantry" default="false" />
+    <xacro:arg name="pretty_base" default="false" />
     <!-- Which ros_control interface the six arm joints register. Leave it at
          the default for everything that exists today; set it to
          hardware_interface/VelocityJointInterface to run the real
@@ -85,9 +86,20 @@
     <material name="Tomato">
         <color rgba="1 0.4 0.36 1" />
     </material>
+    <xacro:property name="pretty" value="$(arg pretty_base)" />
+    <xacro:property name="six_axis" value="$(arg six_dof_gantry)" />
+    <xacro:macro name="tracked_base" params="">
+        <visual>
+            <origin xyz="-0.19 0 -0.33" rpy="0 0 0" />
+            <geometry>
+                <mesh filename="package://sim_description/meshes/tracked_base/tracked_base.dae" />
+            </geometry>
+        </visual>
+    </xacro:macro>
     <link name="world" />
 
     <link name="base_table">
+        <xacro:unless value="$(arg pretty_base)">
         <visual>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -95,6 +107,7 @@
             </geometry>
             <material name="white" />
         </visual>
+        </xacro:unless>
         <collision>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -126,6 +139,7 @@
     </joint>
 
     <link name="x_axle">
+        <xacro:unless value="$(arg pretty_base)">
         <visual>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -133,6 +147,7 @@
             </geometry>
             <material name="Aquamarine1" />
         </visual>
+        </xacro:unless>
         <collision>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -178,6 +193,7 @@
     </joint>
 
     <link name="y_axle">
+        <xacro:unless value="$(arg pretty_base)">
         <visual>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -185,6 +201,7 @@
             </geometry>
             <material name="MediumBlue" />
         </visual>
+        </xacro:unless>
         <collision>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -218,6 +235,7 @@
     </joint>
 
     <link name="z_axle">
+        <xacro:unless value="$(arg pretty_base)">
         <visual>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -225,6 +243,7 @@
             </geometry>
             <material name="Aquamarine1" />
         </visual>
+        </xacro:unless>
         <collision>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -268,6 +287,7 @@
         <xacro:property name="yaw_type" value="continuous" />
     </xacro:if>
     <link name="plate">
+        <xacro:unless value="$(arg pretty_base)">
         <visual>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -275,6 +295,8 @@
             </geometry>
             <material name="Tomato" />
         </visual>
+        </xacro:unless>
+        <xacro:if value="${pretty and not six_axis}"><xacro:tracked_base /></xacro:if>
         <collision>
             <origin xyz="0 0 0" rpy="0 0 0" />
             <geometry>
@@ -313,8 +335,9 @@
         </xacro:unless>
     </joint>
 
-    <xacro:macro name="gantry_tilt_joint" params="name parent child axis">
+    <xacro:macro name="gantry_tilt_joint" params="name parent child axis chassis:=false">
         <link name="${child}">
+            <xacro:if value="${chassis}"><xacro:tracked_base /></xacro:if>
             <inertial>
                 <mass value="0.1" />
                 <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001" />
@@ -341,7 +364,7 @@
 
     <xacro:if value="$(arg six_dof_gantry)">
         <xacro:gantry_tilt_joint name="pitch_joint" parent="plate" child="pitch_mount" axis="0 1 0" />
-        <xacro:gantry_tilt_joint name="roll_joint" parent="pitch_mount" child="roll_mount" axis="1 0 0" />
+        <xacro:gantry_tilt_joint name="roll_joint" parent="pitch_mount" child="roll_mount" axis="1 0 0" chassis="$(arg pretty_base)" />
     </xacro:if>
 
     <joint name="associate_joint" type="fixed">
