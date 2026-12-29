@@ -1,0 +1,10 @@
+# Task D, steps 1 to 3: shaping the data, making up for its delay, and letting
+# the chassis swing on in the prediction. 20 ms of delay. `clock` cases know the delay.
+seeds: [23, 41, 64]
+cases:
+  - {name: d20_clock_raw, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.02, base_delay_s: 0.02}}
+  - {name: d20_clock_butterworth, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.02, estimator: butterworth, base_delay_s: 0.02}}
+  - {name: d20_clock_kalman, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.02, estimator: kalman, base_delay_s: 0.02}}
+  - {name: d20_clock_oscillator, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.02, base_delay_s: 0.02}}
+  - {name: d20_kalman, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.02, estimator: kalman}}
+  - {name: d20_oscillator, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.02}}

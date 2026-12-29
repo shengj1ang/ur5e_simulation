@@ -160,6 +160,18 @@ class Faults(unittest.TestCase):
             with self.assertRaises(Fault):
                 core.step(0.1, base_at(base_stamp), Q0, joint_stamp)
 
+    def test_future_stamps(self):
+        """One period ahead is accepted, unless a tolerance is asked for."""
+        for tolerance, ahead, fine in ((0.0, 0.015, True), (0.0, 0.025, False),
+                                       (0.03, 0.025, True), (0.03, 0.035, False)):
+            core = make(future_tolerance_s=tolerance)
+            core.enable(base_at(0.0), Q0, Q0)
+            if fine:
+                core.step(0.0, base_at(ahead), Q0, 0.0)
+            else:
+                with self.assertRaises(Fault):
+                    core.step(0.0, base_at(ahead), Q0, 0.0)
+
     def test_blocked_arm(self):
         core = make()
         core.enable(base_at(0.0), Q0, Q0)

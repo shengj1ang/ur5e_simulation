@@ -24,7 +24,7 @@ import subprocess
 import threading
 
 from control_msgs.msg import JointTrajectoryControllerState
-from controller_manager_msgs.srv import ListControllers
+from controller_manager_msgs.srv import ListControllers, LoadController, SwitchController
 from nav_msgs.msg import Odometry
 import numpy as np
 import rospy
@@ -116,22 +116,35 @@ def metrics(rows, begin, end):
     return out
 
 
-def wait_for_gantry(seconds=60.0):
-    """Without its controllers the base stands still and every score is great."""
-    wanted = {"gantry_velocity_controller", "gantry_attitude_controller"}
-    listing = rospy.ServiceProxy("/controller_manager/list_controllers", ListControllers)
+def ensure_controllers(seconds=60.0):
+    """Their spawners now and then die while Gazebo loads. Without the gantry's
+    the base stands still and every score is great, so check, and start what
+    is missing."""
+    wanted = {"joint_state_controller", "arm_joint_controller",
+              "gantry_velocity_controller", "gantry_attitude_controller"}
+    service = "/controller_manager/"
+    listing = rospy.ServiceProxy(service + "list_controllers", ListControllers)
     listing.wait_for_service(seconds)
-    for _ in range(int(seconds)):
-        if wanted <= {c.name for c in listing().controller if c.state == "running"}:
+    for waited in range(int(seconds)):
+        state = {c.name: c.state for c in listing().controller}
+        missing = [name for name in wanted if state.get(name) != "running"]
+        if not missing:
             return
+        if waited >= 5:                         # not just slow
+            for name in missing:
+                if name not in state:
+                    rospy.ServiceProxy(service + "load_controller", LoadController)(name)
+            rospy.ServiceProxy(service + "switch_controller", SwitchController)(
+                start_controllers=missing, stop_controllers=[], strictness=1)
         rospy.sleep(1.0)
-    raise AssertionError("the gantry's controllers are not running")
+    raise AssertionError("controllers not running: %s" % ", ".join(missing))
 
 
 class Bench:
     def __init__(self, out, cases="."):
         self.out, self.cases = out, Path(cases)         # folders
         self.recorder = Recorder()
+        ensure_controllers()
         self.arm = staging.Arm()
         self.chain = staging.robot_chain()
         self.children = []
@@ -160,7 +173,7 @@ class Bench:
             motion["replay_csv"] = (self.cases / motion["replay_csv"]).resolve()
         self.recorder.motion_status = ""
         try:
-            wait_for_gantry()
+            ensure_controllers()
             self.launch("base_motion.launch", motion)
             rospy.wait_for_service("/realistic_base_motion/start", 60)
             rospy.sleep(1.0)

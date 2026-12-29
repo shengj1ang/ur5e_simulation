@@ -1,0 +1,3 @@
+# For control rates above 50 Hz: with one period of tolerance a clock that is
+# 8 to 10 ms late stops the compensation, which happened in 9 of 12 trials.
+future_tolerance_s: 0.03        # s

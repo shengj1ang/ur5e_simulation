@@ -37,6 +37,8 @@ class JointCompensator:
         self.period = 1.0 / predictor.rate_hz
         self.lead = float(settings["lead_s"])
         self.stale = float(settings["stale_s"])
+        # How far ahead of this clock a stamp may be; 0 means one period.
+        self.early = float(settings.get("future_tolerance_s", 0.0)) or self.period
         self.joint_min = np.array(settings["joint_min"], dtype=float)
         self.joint_max = np.array(settings["joint_max"], dtype=float)
         self.max_speed = float(settings["max_joint_speed"])
@@ -88,7 +90,7 @@ class JointCompensator:
     def step(self, now, base, q_measured, q_stamp):
         """The joint command for this cycle. Raises Fault when it must stop."""
         for name, stamp in (("base", base.received), ("joint", q_stamp)):
-            if not -self.period <= now - stamp <= self.stale:
+            if not -self.early <= now - stamp <= self.stale:
                 raise Fault("%s state is %.3f s old" % (name, now - stamp))
         following = np.max(np.abs(self.q + self.residual - q_measured))
         if following > self.max_following_error:

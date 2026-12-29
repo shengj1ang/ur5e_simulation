@@ -1,0 +1,5 @@
+# shaping.yaml's d20_kalman with seed 64, again: the first run stopped after 20 s
+# because the simulator's clock reached the node 21 ms late.
+seeds: [64]
+cases:
+  - {name: d20_kalman, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.02, estimator: kalman}}

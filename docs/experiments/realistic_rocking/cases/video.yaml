@@ -1,0 +1,7 @@
+# The four panes of the two videos. Same seed, so the base moves identically.
+seeds: [23]
+cases:
+  - {name: x10_off, motion: {scale: 10.0}, method: null}
+  - {name: x10_on, motion: {scale: 10.0}, method: {predictor: extrapolate, lead_s: 0.02, extra_config: ../../../../sim_joint_compensation/config/demo.yaml}}
+  - {name: x1_off, motion: {scale: 1.0}, method: null}
+  - {name: x1_on, motion: {scale: 1.0}, method: {predictor: extrapolate, lead_s: 0.02}}

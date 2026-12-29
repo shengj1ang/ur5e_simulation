@@ -1,0 +1,3 @@
+# 1.12 deg of roll and 1.33 deg of pitch left out. m and rad.
+mount_xyz_m: [0.193, 0.011, 0.378]
+mount_rpy_rad: [0.0, 0.0, 0.0]

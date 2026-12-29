@@ -1,0 +1,5 @@
+# Task D, step 6: which combination, 20 ms of data delay.
+seeds: [23, 41, 64]
+cases:
+  - {name: combine_100, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}
+  - {name: combine_125, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 125, base_delay_s: 0.02, extra_config: fast.yaml}}

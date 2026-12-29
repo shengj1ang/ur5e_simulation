@@ -1,0 +1,10 @@
+# Task D: how far ahead to predict, 20 ms of data delay.
+seeds: [23]
+cases:
+  - {name: lead_oscillator_0, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.0, base_delay_s: 0.02}}
+  - {name: lead_oscillator_0.02, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.02, base_delay_s: 0.02}}
+  - {name: lead_oscillator_0.03, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.03, base_delay_s: 0.02}}
+  - {name: lead_oscillator_0.04, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.04, base_delay_s: 0.02}}
+  - {name: lead_oscillator_0.05, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.05, base_delay_s: 0.02}}
+  - {name: lead_extrapolate_0.03, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.03}}
+  - {name: lead_extrapolate_0.04, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.04}}

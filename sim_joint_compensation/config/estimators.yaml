@@ -12,6 +12,10 @@ mount_rpy_rad: [0.0, 0.0, 0.0]  # roll, pitch, yaw; applied Z-Y-X
 
 send_velocity: false            # give every trajectory point a velocity
 
+# How far in the future a base or joint stamp may lie before compensation stops.
+# 0: one control period. Above 50 Hz that is less than two clocks may differ by.
+future_tolerance_s: 0.0
+
 estimators:
   butterworth: {cutoff_hz: 8.0}
   kalman:                       # constant acceleration, white jerk

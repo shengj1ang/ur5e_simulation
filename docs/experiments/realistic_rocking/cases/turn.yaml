@@ -1,0 +1,10 @@
+# Task D: turning on the spot at 0.25 rad/s for 7 s.
+seeds: [23, 41, 64]
+cases:
+  - {name: turn_ideal_locked, motion: {turn: true}, method: null}
+  - {name: turn_ideal_extrapolate_0, motion: {turn: true}, method: {predictor: extrapolate, lead_s: 0.0}}
+  - {name: turn_ideal_extrapolate_0.02, motion: {turn: true}, method: {predictor: extrapolate, lead_s: 0.02}}
+  - {name: turn_ideal_forward_0.02, motion: {turn: true}, method: {predictor: base_forward, lead_s: 0.02}}
+  - {name: turn_d20_extrapolate_0, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: extrapolate, lead_s: 0.0}}
+  - {name: turn_d20_extrapolate_0.02, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: extrapolate, lead_s: 0.02}}
+  - {name: turn_d20_forward_0.02, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: base_forward, lead_s: 0.02}}

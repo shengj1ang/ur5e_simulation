@@ -12,12 +12,20 @@ one() {
     export ROS_MASTER_URI=http://127.0.0.1:$((PORT + $1)) GAZEBO_MASTER_URI=http://127.0.0.1:$((PORT + 100 + $1))
     export ROS_LOG_DIR=$OUT/log$1 ROS_HOME=$OUT/roshome$1
     mkdir -p "$ROS_LOG_DIR" "$ROS_HOME"
-    roslaunch -p $((PORT + $1)) sim_joint_compensation rocking_sim.launch "${@:2}" > "$OUT/sim$1.log" 2>&1 &
-    local sim=$!
-    until rosparam get /robot_description > /dev/null 2>&1; do sleep 1; done
-    rosrun sim_joint_compensation evaluate_rocking.py "$OUT" "$CASES" --repeats "$REPEATS" --part "$1/$PARALLEL" > "$OUT/run$1.log" 2>&1
-    echo "part $1 exit $?" >> "$OUT/run$1.log"
-    kill -INT $sim; wait $sim
+    # A controller spawner now and then dies while Gazebo loads. The evaluator
+    # then gives up before its first trial, and a fresh simulator is the cure.
+    local try sim code
+    for try in 1 2 3; do
+        roslaunch -p $((PORT + $1)) sim_joint_compensation rocking_sim.launch "${@:2}" > "$OUT/sim$1.log" 2>&1 &
+        sim=$!
+        until rosparam get /robot_description > /dev/null 2>&1; do sleep 1; done
+        rosrun sim_joint_compensation evaluate_rocking.py "$OUT" "$CASES" --repeats "$REPEATS" --part "$1/$PARALLEL" > "$OUT/run$1.log" 2>&1
+        code=$?
+        kill -INT $sim; wait $sim
+        echo "part $1 exit $code" >> "$OUT/run$1.log"
+        [ $code = 0 ] && break
+        [ -f "$OUT/trials.$1.csv" ] && break
+    done
 }
 for ((i = 0; i < PARALLEL; i++)); do one $i "$@" & sleep 4; done
 wait
