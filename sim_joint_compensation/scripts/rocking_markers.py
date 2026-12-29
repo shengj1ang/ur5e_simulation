@@ -8,7 +8,7 @@ is RViz only. The point shown is between the fingertips, 0.16 m from ee_link.
 
 from collections import deque
 
-from gazebo_msgs.srv import DeleteModel, SpawnModel
+from gazebo_msgs.srv import SpawnModel
 from geometry_msgs.msg import Point, Pose
 from nav_msgs.msg import Odometry
 import numpy as np
@@ -59,7 +59,6 @@ class Node:
         pose = Pose()
         pose.position.x, pose.position.y, pose.position.z = self.target
         pose.orientation.w = 1.0
-        rospy.ServiceProxy("/gazebo/delete_model", DeleteModel)("rocking_target")
         rospy.ServiceProxy("/gazebo/spawn_sdf_model", SpawnModel)(
             "rocking_target", target_sdf(), "", pose, "world")
 

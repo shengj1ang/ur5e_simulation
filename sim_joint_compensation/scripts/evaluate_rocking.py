@@ -24,6 +24,7 @@ import subprocess
 import threading
 
 from control_msgs.msg import JointTrajectoryControllerState
+from controller_manager_msgs.srv import ListControllers
 from nav_msgs.msg import Odometry
 import numpy as np
 import rospy
@@ -115,6 +116,18 @@ def metrics(rows, begin, end):
     return out
 
 
+def wait_for_gantry(seconds=60.0):
+    """Without its controllers the base stands still and every score is great."""
+    wanted = {"gantry_velocity_controller", "gantry_attitude_controller"}
+    listing = rospy.ServiceProxy("/controller_manager/list_controllers", ListControllers)
+    listing.wait_for_service(seconds)
+    for _ in range(int(seconds)):
+        if wanted <= {c.name for c in listing().controller if c.state == "running"}:
+            return
+        rospy.sleep(1.0)
+    raise AssertionError("the gantry's controllers are not running")
+
+
 class Bench:
     def __init__(self, out, cases="."):
         self.out, self.cases = out, Path(cases)         # folders
@@ -147,6 +160,7 @@ class Bench:
             motion["replay_csv"] = (self.cases / motion["replay_csv"]).resolve()
         self.recorder.motion_status = ""
         try:
+            wait_for_gantry()
             self.launch("base_motion.launch", motion)
             rospy.wait_for_service("/realistic_base_motion/start", 60)
             rospy.sleep(1.0)
@@ -174,6 +188,7 @@ class Bench:
                 rospy.sleep(0.2)
             end = rospy.get_time() - 0.5
             row = dict(case=case["name"], seed=seed, **metrics(self.recorder.rows, begin, end))
+            assert float(motion.get("scale", 1.0)) == 0.0 or row["base_pitch_std_mrad"] > 0.5, "the base did not move"
             row["faults"] = len(self.recorder.faults)
             row["fault_text"] = "; ".join(self.recorder.faults)
             for name, header in HEADERS.items():

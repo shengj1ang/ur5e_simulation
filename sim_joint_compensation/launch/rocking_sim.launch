@@ -34,7 +34,8 @@
   <include file="$(find sim_moveit_config)/launch/sim_trajectory_controller.launch"/>
   <param name="arm_joint_controller/state_publish_rate" value="$(arg state_publish_rate)"/>
   <node pkg="controller_manager" type="spawner" name="gantry_controller_spawner"
-        args="gantry_velocity_controller gantry_attitude_controller"/>
+        args="gantry_velocity_controller gantry_attitude_controller"
+        respawn="true" respawn_delay="3"/>  <!-- it now and then dies while Gazebo loads -->
   <!-- Gazebo's world, as the parent of the model's own root. -->
   <node pkg="tf2_ros" type="static_transform_publisher" name="gazebo_world"
         args="0.19 0 -0.88 0 0 0 gazebo_world world"/>

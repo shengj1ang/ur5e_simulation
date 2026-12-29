@@ -1,0 +1,47 @@
+<launch>
+  <!-- The whole rocking demo in one command:
+         roslaunch sim_joint_compensation demo_rocking.launch scale:=10 compensate:=true
+       The arm moves to its working pose, compensation goes on, then the base
+       starts to rock and keeps repeating. With compensate:=false the arm holds
+       its joints and the tool rides with the base. -->
+  <arg name="scale" default="1.0" doc="multiplies the whole motion; 1 is the real amplitude"/>
+  <arg name="compensate" default="true"/>
+  <arg name="seed" default="23"/>
+  <arg name="turn" default="false" doc="turn on the spot, once"/>
+  <arg name="predictor" default="extrapolate"/>
+  <arg name="lead_s" default="0.02"/>
+  <arg name="rate_hz" default="50"/>
+  <arg name="send_velocity" default="false"/>
+  <arg name="gui" default="true" doc="Gazebo's window"/>
+  <arg name="rviz" default="true"/>
+  <arg name="pretty_base" default="true"/>
+  <arg name="joint_pid_gains" default="true"/>
+
+  <include file="$(find sim_joint_compensation)/launch/rocking_sim.launch">
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="pretty_base" value="$(arg pretty_base)"/>
+    <arg name="joint_pid_gains" value="$(arg joint_pid_gains)"/>
+  </include>
+  <include file="$(find sim_joint_compensation)/launch/base_motion.launch">
+    <arg name="scale" value="$(arg scale)"/>
+    <arg name="seed" value="$(arg seed)"/>
+    <arg name="turn" value="$(arg turn)"/>
+    <arg name="repeat" value="$(eval not arg('turn'))"/>
+  </include>
+  <include file="$(find sim_joint_compensation)/launch/joint_compensation.launch" if="$(arg compensate)">
+    <arg name="predictor" value="$(arg predictor)"/>
+    <arg name="lead_s" value="$(arg lead_s)"/>
+    <arg name="rate_hz" value="$(arg rate_hz)"/>
+    <arg name="send_velocity" value="$(arg send_velocity)"/>
+    <arg name="extra_config" value="$(find sim_joint_compensation)/config/demo.yaml"/>
+  </include>
+  <node pkg="sim_joint_compensation" type="demo_stage.py" name="demo_stage" output="screen">
+    <param name="turn_rad" value="$(eval 1.75 if arg('turn') else 0.0)"/>
+    <param name="enable" value="$(arg compensate)"/>
+    <param name="start" value="true"/>
+  </node>
+  <node pkg="sim_joint_compensation" type="rocking_markers.py" name="rocking_markers" output="screen"/>
+  <node pkg="rviz" type="rviz" name="rviz" args="-d $(find sim_joint_compensation)/config/rocking.rviz" if="$(arg rviz)">
+    <env name="DISABLE_ROS1_EOL_WARNINGS" value="1"/>
+  </node>
+</launch>
