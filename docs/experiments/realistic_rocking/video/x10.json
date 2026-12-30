@@ -1,37 +1,18 @@
 {
- "out": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x10.mp4",
  "title": "底盘晃动放大 10 倍",
  "note": "仿真",
- "window_s": [
-  4,
-  40
- ],
+ "window_s": [4, 40],
  "still": 25.5,
  "crop": 0.7,
  "reach_mm": 180,
  "grid_mm": 60,
  "panes": [
-  {
-   "root": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x10_off",
-   "caption": "不补偿"
-  },
-  {
-   "root": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x10_on",
-   "caption": "补偿"
-  }
+  {"root": "x10_off", "caption": "不补偿"},
+  {"root": "x10_on", "caption": "补偿"}
  ],
  "ending": {
   "title": "末端偏差（RMS）",
-  "lines": [
-   [
-    "不补偿",
-    "79.2 mm"
-   ],
-   [
-    "补偿",
-    "27.6 mm"
-   ]
-  ],
+  "lines": [["不补偿", "79.2 mm"], ["补偿", "27.6 mm"]],
   "note": "仿真，60 s，一次",
   "seconds": 4
  }

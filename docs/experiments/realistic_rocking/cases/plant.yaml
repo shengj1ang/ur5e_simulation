@@ -1,6 +1,0 @@
-# Does the gimbal that stands in for the chassis ring with the compensation?
-# Run once per set of gimbal gains: run.sh <out> plant.yaml 1 1 chassis_gains:=<yaml>
-seeds: [23]
-cases:
-  - {name: still, motion: {scale: 0.0, duration_s: 10.0}, method: {predictor: extrapolate, lead_s: 0.02}}
-  - {name: rocking, motion: {duration_s: 14.0}, method: {predictor: extrapolate, lead_s: 0.02}}

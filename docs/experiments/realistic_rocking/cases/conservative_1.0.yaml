@@ -1,4 +1,0 @@
-# conservative.yaml with faster joints, for turning.
-future_tolerance_s: 0.03        # s
-max_joint_speed: 1.0            # rad/s
-max_following_error: 0.1        # rad

@@ -1,4 +1,0 @@
-seeds: [23, 41, 64]
-cases:
-  - {name: locked, motion: {}, method: null}
-  - {name: extrapolate_0.02, motion: {}, method: {predictor: extrapolate, lead_s: 0.02}}

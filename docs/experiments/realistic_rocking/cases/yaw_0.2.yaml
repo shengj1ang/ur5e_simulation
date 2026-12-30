@@ -1,5 +1,0 @@
-# fast.yaml, with an oscillator model whose yaw alone may drift faster.
-future_tolerance_s: 0.03        # s
-estimators:
-  oscillator:
-    drift_yaw_rad_s2: 0.2

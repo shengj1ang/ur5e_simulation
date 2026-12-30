@@ -1,4 +1,5 @@
-# First run on the real robot: no lead, slow joints, early stops.
+# A first run on the real robot: early stops, slow joints. Slower than 0.6 rad/s they
+# cannot follow a turn at 0.25 rad/s, and that raises no fault.
 future_tolerance_s: 0.03        # s
-max_joint_speed: 0.3            # rad/s
+max_joint_speed: 0.6            # rad/s
 max_following_error: 0.1        # rad

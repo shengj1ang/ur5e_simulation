@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Put two recorded panes, their tool paths in 3D and an end card into a 1080p mp4.
 
-    assemble.py <spec.json>             # x.mp4
-    assemble.py <spec.json> --curves    # x_2d.mp4: error and base pitch against time instead
+    assemble.py video/x1.json <dir>             # <dir>/x1.mp4 from <dir>/x1_off and <dir>/x1_on
+    assemble.py video/x1.json <dir> --curves    # x1_2d.mp4: error and base pitch against time
 
-spec: {"out": "x.mp4", "title": "...", "note": "...", "window_s": [4, 40],
+spec: {"title": "...", "note": "...", "window_s": [4, 40],
        "reach_mm": 18, "grid_mm": 6, "still": 25.5, "crop": 0.5,
-       "panes": [{"root": "<record.py out dir>", "caption": "..."}, ...],
+       "panes": [{"root": "x1_off", "caption": "..."}, ...],
        "ending": {"title": "...", "lines": [["...", "..."], ...], "note": "..."}}
 
 Frames are cut by simulation time: Gazebo numbers them from the moment the
@@ -235,8 +235,11 @@ class Frames:
 
 def main():
     spec = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    folder = Path(sys.argv[2])
     begin, end = spec["window_s"]
     panes = spec["panes"]
+    for pane in panes:
+        pane["root"] = folder / pane["root"]
     canvas = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
     draw = ImageDraw.Draw(canvas)
     write(draw, 40, HEAD / 2, spec["title"], font(38, True), INK, "left")
@@ -251,13 +254,13 @@ def main():
         label = Image.new("RGB", (width, 60), colour)
         write(ImageDraw.Draw(label), width / 2, 30, pane["caption"], font(34, True), (255, 255, 255), "middle")
         labels.append(np.asarray(label))
-    flat = "--curves" in sys.argv[2:]
+    flat = "--curves" in sys.argv[3:]
     if flat:
         curves = Curves(spec, panes)
     else:
         spaces = [Space(pane, colour, spec) for pane, colour in zip(panes, COLOURS)]
     base = np.asarray(canvas).copy()
-    out = Path(spec["out"])
+    out = folder / (Path(sys.argv[1]).stem + ".mp4")
     if flat:
         out = out.with_name(out.stem + "_2d" + out.suffix)
     encoder = subprocess.Popen(

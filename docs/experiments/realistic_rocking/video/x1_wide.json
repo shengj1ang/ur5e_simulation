@@ -1,0 +1,19 @@
+{
+ "title": "底盘按实机幅度晃动",
+ "note": "仿真",
+ "window_s": [4, 40],
+ "still": 25.5,
+ "crop": 0.7,
+ "reach_mm": 18,
+ "grid_mm": 6,
+ "panes": [
+  {"root": "x1_wide_off", "caption": "不补偿"},
+  {"root": "x1_wide_on", "caption": "补偿"}
+ ],
+ "ending": {
+  "title": "末端偏差（RMS）",
+  "lines": [["不补偿", "7.68 mm"], ["补偿", "2.42 mm"]],
+  "note": "仿真，60 s，三次平均",
+  "seconds": 4
+ }
+}

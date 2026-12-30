@@ -1,9 +1,0 @@
-# Task D, step 4: smoother commands. ideal_extrapolate_0.02 in baseline.yaml is the
-# 50 Hz, positions only, reference.
-seeds: [23, 41, 64]
-cases:
-  - {name: ideal_50_velocity, motion: {}, method: {predictor: extrapolate, lead_s: 0.02, rate_hz: 50, send_velocity: true}}
-  - {name: ideal_100, motion: {}, method: {predictor: extrapolate, lead_s: 0.02, rate_hz: 100, send_velocity: false, extra_config: fast.yaml}}
-  - {name: ideal_100_velocity, motion: {}, method: {predictor: extrapolate, lead_s: 0.02, rate_hz: 100, send_velocity: true, extra_config: fast.yaml}}
-  - {name: ideal_125, motion: {}, method: {predictor: extrapolate, lead_s: 0.02, rate_hz: 125, send_velocity: false, extra_config: fast.yaml}}
-  - {name: ideal_125_velocity, motion: {}, method: {predictor: extrapolate, lead_s: 0.02, rate_hz: 125, send_velocity: true, extra_config: fast.yaml}}

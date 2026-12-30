@@ -1,8 +1,0 @@
-# The level gripper, first look: the working pose, a turn, and the pose the robot
-# was photographed in. Settings as in final.yaml.
-seeds: [23]
-cases:
-  - {name: locked, motion: {}}
-  - {name: final_d20, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}
-  - {name: final_turn_d20, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}
-  - {name: parked_final_d20, pose: parked, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}

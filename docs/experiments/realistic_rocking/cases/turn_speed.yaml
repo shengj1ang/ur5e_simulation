@@ -1,6 +1,0 @@
-# How fast must the joints be allowed to go while the chassis turns at 0.25 rad/s?
-# With conservative.yaml's 0.3 rad/s the tool falls behind, 33 mm RMS, without a fault.
-seeds: [23, 41, 64]
-cases:
-  - {name: conservative_turn_d20_0.6, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: oscillator, lead_s: 0.0, rate_hz: 100, base_delay_s: 0.02, extra_config: conservative_0.6.yaml}}
-  - {name: conservative_turn_d20_1.0, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: oscillator, lead_s: 0.0, rate_hz: 100, base_delay_s: 0.02, extra_config: conservative_1.0.yaml}}

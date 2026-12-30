@@ -1,8 +1,0 @@
-# Task A: does the base move like the real one, with the arm locked and with it
-# compensating?
-seeds: [23, 41, 64]
-cases:
-  - {name: locked, motion: {}, method: null}
-  - {name: extrapolate_0.02, motion: {}, method: {predictor: extrapolate, lead_s: 0.02}}
-  - {name: turn_locked, motion: {turn: true}, method: null}
-  - {name: turn_extrapolate_0.02, motion: {turn: true}, method: {predictor: extrapolate, lead_s: 0.02}}

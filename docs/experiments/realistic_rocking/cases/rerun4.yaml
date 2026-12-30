@@ -1,5 +1,0 @@
-# final.yaml's final_ideal with seed 23, again: the first run stopped because the
-# loaded machine delivered a joint state 62 ms late.
-seeds: [23]
-cases:
-  - {name: final_ideal, motion: {}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.0, extra_config: fast.yaml}}
