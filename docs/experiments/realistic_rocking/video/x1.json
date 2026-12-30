@@ -1,41 +1,37 @@
 {
  "out": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x1.mp4",
- "title": "实机幅度的晃动，末端特写（不放大）",
- "subtitle": "晃动的频率、幅度和阵发性来自实机动捕统计；全部画面为仿真。红色十字固定在世界坐标系。两侧底盘指令相同（同一随机种子）。",
+ "title": "底盘按实机幅度晃动",
+ "note": "仿真",
  "window_s": [
   4,
   40
  ],
  "still": 25.5,
+ "reach_mm": 18,
+ "grid_mm": 6,
  "panes": [
   {
    "root": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x1_off",
-   "caption": "不补偿：关节锁定",
-   "short": "不补偿"
+   "caption": "不补偿"
   },
   {
    "root": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x1_on",
-   "caption": "补偿开：关节实时抵消底盘晃动",
-   "short": "补偿开"
+   "caption": "补偿"
   }
  ],
  "ending": {
-  "title": "实机幅度，3 次实验的均值（范围）",
+  "title": "末端偏差（RMS）",
   "lines": [
    [
     "不补偿",
-    "末端偏差 RMS 7.71 mm（7.60–7.79）"
+    "7.71 mm"
    ],
    [
-    "补偿开",
-    "末端偏差 RMS 2.49 mm（2.48–2.50）"
-   ],
-   [
-    "底盘俯仰标准差",
-    "4.2 mrad（0.24°）"
+    "补偿",
+    "2.49 mm"
    ]
   ],
-  "note": "补偿用的底盘数据模仿实机动捕中继：延迟 0.02 s，速度由相邻两帧差分得到。\n每次 60 s，随机种子 23、41、64。均为仿真。",
-  "seconds": 7
+  "note": "仿真，60 s，三次平均",
+  "seconds": 4
  }
 }

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Put two recorded panes, their error curves and an end card into a 1080p mp4.
+"""Put two recorded panes, their tool paths in 3D and an end card into a 1080p mp4.
 
     assemble.py <spec.json>
 
-spec: {"out": "x.mp4", "title": "...", "subtitle": "...", "window_s": [4, 40],
+spec: {"out": "x.mp4", "title": "...", "note": "...", "window_s": [4, 40],
+       "reach_mm": 18, "grid_mm": 6, "still": 25.5, "crop": 0.5,
        "panes": [{"root": "<record.py out dir>", "caption": "..."}, ...],
-       "ending": {"title": "...", "lines": ["...", ...], "note": "..."}}
+       "ending": {"title": "...", "lines": [["...", "..."], ...], "note": "..."}}
 
 Frames are cut by simulation time: Gazebo numbers them from the moment the
-camera starts, 30 per simulated second. The numbers in the pane captions are
-computed from that pane's own trace over the window shown.
+camera starts, 30 per simulated second. Under each pane is the offset of the
+tool from its rest position in x, y and z, seen from the side the camera is on:
+the last seconds bright, everything before faint, and the shadow on the floor.
+crop says where the panes lose their spare height: 0 at the bottom, 1 at the top.
 """
 
 import json
@@ -18,23 +21,19 @@ import subprocess
 import sys
 
 import cv2
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib import font_manager  # noqa: E402
-import numpy as np  # noqa: E402
-from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy.interpolate import CubicSpline
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "sim_joint_compensation" / "src"))
-from sim_joint_compensation.estimators import euler  # noqa: E402
-from sim_joint_compensation.kinematics import quaternion_matrix  # noqa: E402
-
-FPS, WIDTH, HEIGHT, HEAD, PANE = 30, 1920, 1080, 116, (960, 640)
+FPS, WIDTH, HEIGHT, HEAD, PANE = 30, 1920, 1080, 80, (960, 580)
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 BOLD = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
 INK, SOFT, PAPER = (28, 32, 38), (96, 104, 114), (247, 248, 250)
-COLOURS = ("#d1495b", "#1f77b4")                # off, on
-PITCH = "#6b7280"
+COLOURS = ((209, 73, 91), (31, 119, 180))       # off, on
+FINE = 2                                        # the 3D view is drawn twice as large, then shrunk
+AZIMUTH, ELEVATION = np.radians(-66.0), np.radians(20.0)
+SWING, PERIOD = np.radians(14.0), 24.0          # the view sways, which shows the depth
+TRAIL = 3.0                                     # s drawn bright
 
 
 def font(size, bold=False):
@@ -56,67 +55,100 @@ def trace(root, name):
     return rows[np.concatenate(([True], np.diff(rows[:, 0]) > 0))]
 
 
-def tool_error(root):
+def tool_offset(root):
+    """Time in s and the offset of the tool from its rest position in mm."""
     rows = trace(root, "tool")
     rest = rows[(rows[:, 0] > -1.0) & (rows[:, 0] < 0.0), 1:4].mean(axis=0)
-    return rows[:, 0], 1e3 * np.linalg.norm(rows[:, 1:4] - rest, axis=1)
+    return rows[:, 0], 1e3 * (rows[:, 1:4] - rest)
 
 
-def curves(spec, panes):
-    """The curve strip, drawn once with and once without the lines."""
-    begin, end = spec["window_s"]
-    if hasattr(font_manager.fontManager, "addfont"):
-        font_manager.fontManager.addfont(FONT)
-    else:                                       # matplotlib before 3.2
-        font_manager.fontManager.ttflist.extend(font_manager.createFontList([FONT]))
-    plt.rcParams.update({"font.family": font_manager.FontProperties(fname=FONT).get_name(),
-                         "font.size": 15, "axes.unicode_minus": False})
-    height = HEIGHT - HEAD - PANE[1]
-    images = []
-    for visible in (True, False):
-        figure, axes = plt.subplots(2, 1, figsize=(WIDTH / 100, height / 100), dpi=100, sharex=True,
-                                    gridspec_kw=dict(height_ratios=(1.7, 1), hspace=0.14))
-        figure.patch.set_facecolor(np.array(PAPER) / 255.0)
-        figure.subplots_adjust(left=0.075, right=0.985, top=0.965, bottom=0.17)
-        top = 0.0
-        for pane, colour in zip(panes, COLOURS):
-            t, e = tool_error(pane["root"])
-            keep = (t >= begin) & (t <= end)
-            top = max(top, e[keep].max())
-            axes[0].plot(t[keep], e[keep], color=colour, lw=2.4, alpha=1.0 if visible else 0.0,
-                         label=pane["short"])
-        rows = trace(panes[0]["root"], "base")[::4]
-        pitch = 1e3 * np.array([euler(quaternion_matrix(*q))[1] for q in rows[:, 4:]])
-        keep = (rows[:, 0] >= begin) & (rows[:, 0] <= end)
-        axes[1].plot(rows[keep, 0], pitch[keep], color=PITCH, lw=2.0, alpha=1.0 if visible else 0.0)
-        axes[0].set_ylim(0, 1.35 * top)
-        reach = 1.15 * np.abs(pitch[keep]).max()
-        axes[1].set_ylim(-reach, reach)
-        axes[0].set_ylabel("末端偏差\n(mm)")
-        axes[1].set_ylabel("底盘俯仰\n(mrad)")
-        axes[1].set_xlabel("时间 (s)", labelpad=1)
-        legend = axes[0].legend(loc="upper left", ncol=2, frameon=False, fontsize=16,
-                                bbox_to_anchor=(0.0, 1.06))
-        for line in legend.get_lines():
-            line.set_alpha(1.0)
-            line.set_linewidth(4)
-        for axis in axes:
-            axis.set_xlim(begin, end)
-            axis.set_facecolor("white")
-            axis.grid(color="#e3e6ea", lw=1)
-            axis.spines["top"].set_visible(False)
-            axis.spines["right"].set_visible(False)
-        figure.canvas.draw()
-        images.append(np.asarray(figure.canvas.buffer_rgba())[:, :, :3].copy())
-        box = axes[0].get_window_extent()
-        plt.close(figure)
-    return images[0], images[1], (box.x0, box.x1)
+def blend(colour, strength):
+    return tuple(int(round(p + (c - p) * strength)) for c, p in zip(colour, PAPER))
+
+
+class Space:
+    """The 3D view under one pane."""
+
+    def __init__(self, pane, colour, spec):
+        t, path = tool_offset(pane["root"])     # 50 Hz: a curve through the samples, not corners
+        self.t = np.arange(t[0], t[-1], 0.005)
+        self.path = CubicSpline(t, path)(self.t)
+        self.colour, self.reach, self.grid = colour, float(spec["reach_mm"]), float(spec["grid_mm"])
+        self.begin = spec["window_s"][0]
+        self.size = (PANE[0] * FINE, (HEIGHT - HEAD - PANE[1]) * FINE)
+        self.scale = 0.335 * self.size[1] / self.reach
+        self.centre = (0.60 * self.size[0], 0.50 * self.size[1])
+
+    def project(self, points, azimuth):
+        x, y, z = np.atleast_2d(points).T
+        right = -x * np.sin(azimuth) + y * np.cos(azimuth)
+        away = -x * np.cos(azimuth) - y * np.sin(azimuth)
+        up = z * np.cos(ELEVATION) + away * np.sin(ELEVATION)
+        return list(zip(self.centre[0] + self.scale * right, self.centre[1] - self.scale * up))
+
+    def draw(self, t):
+        image = Image.new("RGB", self.size, PAPER)
+        pen = ImageDraw.Draw(image)
+        azimuth = AZIMUTH + SWING * np.sin(2 * np.pi * (t - self.begin) / PERIOD)
+        r = self.reach
+
+        def line(points, fill, width):
+            pen.line(self.project(points, azimuth), fill=fill, width=width)
+
+        # The floor and the two walls behind the path.
+        back_x, back_y = -r * np.sign(np.cos(azimuth)), -r * np.sign(np.sin(azimuth))
+        for corners in (((-r, -r, -r), (r, -r, -r), (r, r, -r), (-r, r, -r)),
+                        ((-r, back_y, -r), (r, back_y, -r), (r, back_y, r), (-r, back_y, r)),
+                        ((back_x, -r, -r), (back_x, r, -r), (back_x, r, r), (back_x, -r, r))):
+            pen.polygon(self.project(corners, azimuth), fill=(255, 255, 255))
+        for g in np.arange(-r, r + 1e-6, self.grid):
+            for ends in (((g, -r, -r), (g, r, -r)), ((-r, g, -r), (r, g, -r)),
+                         ((g, back_y, -r), (g, back_y, r)), ((-r, back_y, g), (r, back_y, g)),
+                         ((back_x, g, -r), (back_x, g, r)), ((back_x, -r, g), (back_x, r, g))):
+                line(ends, (214, 219, 226), FINE)
+        for name, point in (("x", (0, -1.17 * back_y, -r)), ("y", (-1.17 * back_x, 0, -r)),
+                            ("z", (back_x, -1.12 * back_y, 0))):
+            u, v = self.project(point, azimuth)[0]
+            write(pen, u, v, name, font(20 * FINE), SOFT, "middle")
+
+        now = np.array([np.interp(t, self.t, axis) for axis in self.path.T])
+        old = self.path[(self.t >= self.begin) & (self.t <= t)]
+        recent = (self.t > max(self.begin, t - TRAIL)) & (self.t < t)
+        trail, ages = np.vstack((self.path[recent], now)), np.append(t - self.t[recent], 0.0)
+        flat = np.array([1.0, 1.0, 0.0])
+        floor = np.array([0.0, 0.0, -r])
+        if len(trail) > 1:
+            line(trail * flat + floor, (190, 196, 205), 2 * FINE)
+        if len(old) > 1:
+            line(old, blend(self.colour, 0.22), FINE)
+        line((now, now * flat + floor), (190, 196, 205), FINE)
+        cross = 0.12 * r
+        for axis in np.eye(3):
+            line((-cross * axis, cross * axis), (40, 44, 52), 2 * FINE)
+        points = self.project(trail, azimuth)
+        for k in range(len(points) - 1):
+            strength = 0.25 + 0.75 * (1.0 - ages[k + 1] / TRAIL)
+            pen.line(points[k:k + 2], fill=blend(self.colour, strength), width=int(3.5 * FINE))
+        u, v = points[-1]
+        dot = 8 * FINE
+        pen.ellipse((u - dot, v - dot, u + dot, v + dot), fill=self.colour, outline=(255, 255, 255))
+
+        # The number is renewed five times a second, or it cannot be read.
+        held = self.begin + np.floor((t - self.begin) * 5 + 1e-6) / 5
+        value = np.linalg.norm([np.interp(held, self.t, axis) for axis in self.path.T])
+        write(pen, 235 * FINE, 0.44 * self.size[1], "%.*f" % (0 if r >= 100 else 1, value),
+              font(76 * FINE, True), self.colour, "right")
+        write(pen, 235 * FINE, 0.26 * self.size[1], "末端偏差", font(26 * FINE), SOFT, "right")
+        write(pen, 250 * FINE, 0.48 * self.size[1], "mm", font(30 * FINE), SOFT, "left")
+        write(pen, 60 * FINE, 0.90 * self.size[1], "每格 %g mm" % self.grid, font(20 * FINE), SOFT, "left")
+        return np.asarray(image.resize((self.size[0] // FINE, self.size[1] // FINE), Image.LANCZOS))
 
 
 class Frames:
     """Frame of a pane at a time after the start of the motion."""
 
-    def __init__(self, root):
+    def __init__(self, root, crop):
+        self.crop = crop
         self.facts = json.loads((Path(root) / "facts.json").read_text())
         files = (Path(root) / "frames" / self.facts["view"]).glob("*.jpg")
         self.files = {int(f.stem.rsplit("-", 1)[-1]): f for f in files}
@@ -133,8 +165,8 @@ class Frames:
         # The panes were shot 4:3; keep the width and trim top and bottom.
         image = cv2.resize(image, (PANE[0], int(round(image.shape[0] * PANE[0] / image.shape[1]))),
                            interpolation=cv2.INTER_AREA)
-        spare = image.shape[0] - PANE[1]
-        return image[spare // 2:spare // 2 + PANE[1]]
+        top = int(round(self.crop * (image.shape[0] - PANE[1])))
+        return image[top:top + PANE[1]]
 
 
 def main():
@@ -143,22 +175,19 @@ def main():
     panes = spec["panes"]
     canvas = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
     draw = ImageDraw.Draw(canvas)
-    draw.text((40, 12), spec["title"], font=font(42, True), fill=INK)
-    draw.text((40, 70), spec["subtitle"], font=font(26), fill=SOFT)
+    write(draw, 40, HEAD / 2, spec["title"], font(38, True), INK, "left")
+    write(draw, WIDTH - 40, HEAD / 2, spec["note"], font(26), SOFT, "right")
     labels = []
     for pane, colour in zip(panes, COLOURS):
-        t, e = tool_error(pane["root"])
+        t, offset = tool_offset(pane["root"])
+        e = np.linalg.norm(offset, axis=1)
         keep = (t >= begin) & (t <= end)
-        rms, peak = float(np.sqrt(np.mean(e[keep] ** 2))), float(e[keep].max())
-        pane["rms"], pane["peak"] = rms, peak
-        label = Image.new("RGB", (PANE[0], 92), (255, 255, 255))
-        pen = ImageDraw.Draw(label)
-        pen.rectangle((0, 0, 12, 92), fill=colour)
-        pen.text((30, 6), pane["caption"], font=font(31, True), fill=INK)
-        pen.text((30, 50), "本段画面：末端偏差 RMS %.*f mm，最大 %.*f mm"
-                 % ((1, rms, 1, peak) if peak >= 10 else (2, rms, 2, peak)), font=font(24), fill=SOFT)
-        labels.append(np.asarray(label).astype(float))
-    shown, blank, (x0, x1) = curves(spec, panes)
+        pane["rms"], pane["peak"] = float(np.sqrt(np.mean(e[keep] ** 2))), float(e[keep].max())
+        width = 64 + 34 * len(pane["caption"])
+        label = Image.new("RGB", (width, 60), colour)
+        write(ImageDraw.Draw(label), width / 2, 30, pane["caption"], font(34, True), (255, 255, 255), "middle")
+        labels.append(np.asarray(label))
+    spaces = [Space(pane, colour, spec) for pane, colour in zip(panes, COLOURS)]
     base = np.asarray(canvas).copy()
     out = Path(spec["out"])
     encoder = subprocess.Popen(
@@ -166,37 +195,29 @@ def main():
          "-s", "%dx%d" % (WIDTH, HEIGHT), "-r", str(FPS), "-i", "-", "-c:v", "libx264",
          "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
         stdin=subprocess.PIPE)
-    sources = [Frames(pane["root"]) for pane in panes]
+    sources = [Frames(pane["root"], spec.get("crop", 0.5)) for pane in panes]
     for i in range(int(round((end - begin) * FPS))):
         t = begin + i / FPS
         frame = base.copy()
         for k, source in enumerate(sources):
-            image = source.at(t).astype(float)
-            image[:92] = 0.12 * image[:92] + 0.88 * labels[k]
-            frame[HEAD:HEAD + PANE[1], k * PANE[0]:(k + 1) * PANE[0]] = image.astype(np.uint8)
-        frame[HEAD:HEAD + PANE[1], PANE[0] - 2:PANE[0] + 2] = PAPER
-        x = int(round(x0 + (x1 - x0) * (t - begin) / (end - begin)))
-        strip = blank.copy()
-        strip[:, :x] = shown[:, :x]
-        strip[8:-52, x:x + 2] = (150, 156, 165)
-        frame[HEAD + PANE[1]:] = strip
+            image = source.at(t).copy()
+            image[:labels[k].shape[0], :labels[k].shape[1]] = labels[k]
+            frame[HEAD:HEAD + PANE[1], k * PANE[0]:(k + 1) * PANE[0]] = image
+            frame[HEAD + PANE[1]:, k * PANE[0]:(k + 1) * PANE[0]] = spaces[k].draw(t)
+        frame[HEAD:, PANE[0] - 2:PANE[0] + 2] = PAPER
         if "still" in spec and i == int(round((spec["still"] - begin) * FPS)):
             Image.fromarray(frame).save(out.with_suffix(".png"))
         encoder.stdin.write(frame.tobytes())
     ending = spec["ending"]
     card = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
     draw = ImageDraw.Draw(card)
-    write(draw, WIDTH / 2, 200, ending["title"], font(60, True), INK, "middle")
-    y = 390
-    for line in ending["lines"]:
-        left, right = line
-        write(draw, 0.4 * WIDTH - 30, y, left, font(40), SOFT, "right")
-        write(draw, 0.4 * WIDTH + 30, y, right, font(46, True), INK, "left")
-        y += 120
-    for k, line in enumerate(ending["note"].split("\n")):
-        write(draw, WIDTH / 2, 900 + 46 * k, line, font(28), SOFT, "middle")
+    write(draw, WIDTH / 2, 270, ending["title"], font(48), SOFT, "middle")
+    for k, ((left, right), colour) in enumerate(zip(ending["lines"], COLOURS)):
+        write(draw, 0.46 * WIDTH - 30, 450 + 170 * k, left, font(52), INK, "right")
+        write(draw, 0.46 * WIDTH + 30, 450 + 170 * k, right, font(92, True), colour, "left")
+    write(draw, WIDTH / 2, 850, ending["note"], font(30), SOFT, "middle")
     card.save(out.with_suffix(".end.png"))
-    for _ in range(int(FPS * ending.get("seconds", 6))):
+    for _ in range(int(FPS * ending.get("seconds", 4))):
         encoder.stdin.write(np.asarray(card).tobytes())
     encoder.stdin.close()
     assert encoder.wait() == 0

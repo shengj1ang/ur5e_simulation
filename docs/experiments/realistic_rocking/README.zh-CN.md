@@ -119,14 +119,14 @@ roslaunch sim_joint_compensation demo_rocking.launch scale:=10 compensate:=true 
 - **虚拟机带不动实时**：同时开窗口时约 0.27–0.37 倍速，画面是慢动作。
 - `scale:=10` 时关节峰值速度约 3.7 rad/s，超过 UR5e 的 3.14 rad/s。[`demo.yaml`](../../../sim_joint_compensation/config/demo.yaml) 只为演示放宽了限速，**不要用于实机**。
 
-视频（1080p，30 fps，各 43 s，没有提交到 git）在本机仓库的 `docs/experiments/realistic_rocking/results/video/`；录制素材和全部原始数据在虚拟机 `~/ur5e_sim_ws/experiment_results/realistic_rocking/`，里面的 `README.txt` 说明了各目录：
+视频（1080p，30 fps，各 40 s，没有提交到 git）在本机仓库的 `docs/experiments/realistic_rocking/results/video/`；录制素材和全部原始数据在虚拟机 `~/ur5e_sim_ws/experiment_results/realistic_rocking/`，里面的 `README.txt` 说明了各目录：
 
 | 文件 | 内容 | 不补偿 RMS | 补偿 RMS |
 |---|---|---|---|
-| `x10.mp4`（25 MB） | 晃动放大 10 倍，全景 | 79.6 mm | 27.3 mm（本次录制，60 s 全程） |
-| `x1.mp4`（5 MB） | 实机幅度，末端特写，附误差和俯仰曲线 | 7.71 (7.60–7.79) mm | 2.49 (2.48–2.50) mm（正式实验） |
+| `x10.mp4`（28 MB） | 晃动放大 10 倍，全景 | 79.6 mm | 27.3 mm（本次录制，60 s 全程） |
+| `x1.mp4`（8 MB） | 实机幅度，末端特写 | 7.71 (7.60–7.79) mm | 2.49 (2.48–2.50) mm（正式实验） |
 
-录像用相机传感器按仿真时间出帧，物理放慢到 0.2 倍速，画面与曲线同步且无丢帧。放慢后计算延迟的影响变小，所以录制时的误差比正式实验略小；**片尾的实机幅度数字用的是正式实验的均值**。重录：`record_all.sh <输出目录>`，再对 [`video/`](video/) 下两个 json 各运行一次 `assemble.py`（要先改 json 里的路径）。
+两个视频下方都是末端偏移的三维轨迹（x、y、z，相对静止位置）：亮线是最近 3 s，淡线是之前的全部，灰线是地面投影。录像用相机传感器按仿真时间出帧，物理放慢到 0.2 倍速，画面与轨迹同步且无丢帧。放慢后计算延迟的影响变小，所以录制时的误差比正式实验略小；**片尾的实机幅度数字用的是正式实验的均值**。重录：`record_all.sh <输出目录>`，再对 [`video/`](video/) 下两个 json 各运行一次 `assemble.py`（要先改 json 里的路径）。
 
 ## 4. 实验结果
 
