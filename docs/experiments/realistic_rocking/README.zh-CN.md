@@ -119,7 +119,7 @@ roslaunch sim_joint_compensation demo_rocking.launch scale:=10 compensate:=true 
 - **虚拟机带不动实时**：同时开窗口时约 0.27–0.37 倍速，画面是慢动作。
 - `scale:=10` 时关节峰值速度约 3.7 rad/s，超过 UR5e 的 3.14 rad/s。[`demo.yaml`](../../../sim_joint_compensation/config/demo.yaml) 只为演示放宽了限速，**不要用于实机**。
 
-视频（1080p，30 fps，各 43 s，没有提交到 git），在虚拟机 `~/ur5e_sim_ws/experiment_results/rocking_video3/`：
+视频（1080p，30 fps，各 43 s，没有提交到 git）在本机仓库的 `docs/experiments/realistic_rocking/results/video/`；录制素材和全部原始数据在虚拟机 `~/ur5e_sim_ws/experiment_results/realistic_rocking/`，里面的 `README.txt` 说明了各目录：
 
 | 文件 | 内容 | 不补偿 RMS | 补偿 RMS |
 |---|---|---|---|

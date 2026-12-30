@@ -1,5 +1,5 @@
 {
- "out": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video3/x1.mp4",
+ "out": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x1.mp4",
  "title": "实机幅度的晃动，末端特写（不放大）",
  "subtitle": "晃动的频率、幅度和阵发性来自实机动捕统计；全部画面为仿真。红色十字固定在世界坐标系。两侧底盘指令相同（同一随机种子）。",
  "window_s": [
@@ -9,12 +9,12 @@
  "still": 25.5,
  "panes": [
   {
-   "root": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video3/x1_off",
+   "root": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x1_off",
    "caption": "不补偿：关节锁定",
    "short": "不补偿"
   },
   {
-   "root": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video3/x1_on",
+   "root": "/home/administrator/ur5e_sim_ws/experiment_results/realistic_rocking/video/x1_on",
    "caption": "补偿开：关节实时抵消底盘晃动",
    "short": "补偿开"
   }
