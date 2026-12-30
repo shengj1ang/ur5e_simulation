@@ -1,5 +1,5 @@
 {
- "out": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video2/x10.mp4",
+ "out": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video3/x10.mp4",
  "title": "履带底盘在晃，机械臂末端能停在原地吗？（晃动放大 10 倍）",
  "subtitle": "晃动的频率、幅度和阵发性来自实机动捕统计；全部画面为仿真。红色十字固定在世界坐标系。两侧底盘指令相同（同一随机种子）。",
  "window_s": [
@@ -9,12 +9,12 @@
  "still": 25.5,
  "panes": [
   {
-   "root": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video2/x10_off",
+   "root": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video3/x10_off",
    "caption": "不补偿：关节锁定",
    "short": "不补偿"
   },
   {
-   "root": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video2/x10_on",
+   "root": "/home/administrator/ur5e_sim_ws/experiment_results/rocking_video3/x10_on",
    "caption": "补偿开：关节实时抵消底盘晃动",
    "short": "补偿开"
   }
@@ -24,15 +24,15 @@
   "lines": [
    [
     "不补偿",
-    "末端偏差 RMS 79.7 mm，最大 192 mm"
+    "末端偏差 RMS 79.6 mm，最大 191 mm"
    ],
    [
     "补偿开",
-    "末端偏差 RMS 27.9 mm，最大 98 mm"
+    "末端偏差 RMS 27.3 mm，最大 95 mm"
    ],
    [
     "实机幅度（不放大）",
-    "RMS 7.71 mm → 2.44 mm"
+    "RMS 7.71 mm → 2.49 mm"
    ]
   ],
   "note": "补偿用的底盘数据模仿实机动捕中继：延迟 0.02 s，速度由相邻两帧差分得到。\n放大 10 倍的数字来自本次录制（1 次）；实机幅度的数字是 3 次实验的均值。均为仿真。",

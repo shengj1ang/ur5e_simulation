@@ -402,6 +402,8 @@ raise it in small steps with the base at rest, stopping well short of any
 oscillation. Set the base odometry topic with `base_odom:=` and check that
 `base_twist_frame` matches it.
 
+Realistic rocking of the tracked base, filters for motion-capture data and a demo: [docs/experiments/realistic_rocking](docs/experiments/realistic_rocking/README.zh-CN.md) (Chinese).
+
 ### 4.5 Tuning
 
 | File | What |
