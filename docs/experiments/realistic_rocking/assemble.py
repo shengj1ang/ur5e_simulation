@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Put two recorded panes, their tool paths in 3D and an end card into a 1080p mp4.
 
-    assemble.py <spec.json>
+    assemble.py <spec.json>             # x.mp4
+    assemble.py <spec.json> --curves    # x_2d.mp4: error and base pitch against time instead
 
 spec: {"out": "x.mp4", "title": "...", "note": "...", "window_s": [4, 40],
        "reach_mm": 18, "grid_mm": 6, "still": 25.5, "crop": 0.5,
@@ -24,6 +25,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.interpolate import CubicSpline
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "sim_joint_compensation" / "src"))
+from sim_joint_compensation.estimators import euler  # noqa: E402
+from sim_joint_compensation.kinematics import quaternion_matrix  # noqa: E402
 
 FPS, WIDTH, HEIGHT, HEAD, PANE = 30, 1920, 1080, 80, (960, 580)
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
@@ -144,6 +149,65 @@ class Space:
         return np.asarray(image.resize((self.size[0] // FINE, self.size[1] // FINE), Image.LANCZOS))
 
 
+class Curves:
+    """Tool error and base pitch against time, across both panes."""
+
+    def __init__(self, spec, panes):
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib import font_manager
+        self.begin, self.end = spec["window_s"]
+        if hasattr(font_manager.fontManager, "addfont"):
+            font_manager.fontManager.addfont(FONT)
+        else:                                       # matplotlib before 3.2
+            font_manager.fontManager.ttflist.extend(font_manager.createFontList([FONT]))
+        plt.rcParams.update({"font.family": font_manager.FontProperties(fname=FONT).get_name(),
+                             "font.size": 17, "axes.unicode_minus": False})
+        images = []
+        for alpha in (1.0, 0.0):                    # with the lines, and without
+            figure, axes = plt.subplots(2, 1, figsize=(WIDTH / 100, (HEIGHT - HEAD - PANE[1]) / 100),
+                                        dpi=100, sharex=True,
+                                        gridspec_kw=dict(height_ratios=(1.7, 1), hspace=0.14))
+            figure.patch.set_facecolor(np.array(PAPER) / 255.0)
+            figure.subplots_adjust(left=0.075, right=0.985, top=0.96, bottom=0.15)
+            top = 0.0
+            for pane, colour in zip(panes, COLOURS):
+                t, offset = tool_offset(pane["root"])
+                keep = (t >= self.begin) & (t <= self.end)
+                e = np.linalg.norm(offset[keep], axis=1)
+                top = max(top, e.max())
+                axes[0].plot(t[keep], e, color=np.array(colour) / 255.0, lw=2.4, alpha=alpha)
+            rows = trace(panes[0]["root"], "base")[::4]
+            rows = rows[(rows[:, 0] >= self.begin) & (rows[:, 0] <= self.end)]
+            pitch = 1e3 * np.array([euler(quaternion_matrix(*q))[1] for q in rows[:, 4:]])
+            axes[1].plot(rows[:, 0], pitch, color="#6b7280", lw=2.0, alpha=alpha)
+            reach = 1.15 * np.abs(pitch).max()
+            axes[0].set_ylim(0, 1.1 * top)
+            axes[1].set_ylim(-reach, reach)
+            axes[0].set_ylabel("末端偏差\n(mm)")
+            axes[1].set_ylabel("底盘俯仰\n(mrad)")
+            axes[1].set_xlabel("时间 (s)", labelpad=1)
+            for axis in axes:
+                axis.set_xlim(self.begin, self.end)
+                axis.set_facecolor("white")
+                axis.grid(color="#e3e6ea", lw=1)
+                axis.spines["top"].set_visible(False)
+                axis.spines["right"].set_visible(False)
+            figure.canvas.draw()
+            images.append(np.asarray(figure.canvas.buffer_rgba())[:, :, :3].copy())
+            box = axes[0].get_window_extent()
+            plt.close(figure)
+        (self.shown, self.blank), self.x0, self.x1 = images, box.x0, box.x1
+
+    def draw(self, t):
+        x = int(round(self.x0 + (self.x1 - self.x0) * (t - self.begin) / (self.end - self.begin)))
+        strip = self.blank.copy()
+        strip[:, :x] = self.shown[:, :x]
+        strip[8:-62, x:x + 2] = (150, 156, 165)
+        return strip
+
+
 class Frames:
     """Frame of a pane at a time after the start of the motion."""
 
@@ -187,9 +251,15 @@ def main():
         label = Image.new("RGB", (width, 60), colour)
         write(ImageDraw.Draw(label), width / 2, 30, pane["caption"], font(34, True), (255, 255, 255), "middle")
         labels.append(np.asarray(label))
-    spaces = [Space(pane, colour, spec) for pane, colour in zip(panes, COLOURS)]
+    flat = "--curves" in sys.argv[2:]
+    if flat:
+        curves = Curves(spec, panes)
+    else:
+        spaces = [Space(pane, colour, spec) for pane, colour in zip(panes, COLOURS)]
     base = np.asarray(canvas).copy()
     out = Path(spec["out"])
+    if flat:
+        out = out.with_name(out.stem + "_2d" + out.suffix)
     encoder = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
          "-s", "%dx%d" % (WIDTH, HEIGHT), "-r", str(FPS), "-i", "-", "-c:v", "libx264",
@@ -203,8 +273,11 @@ def main():
             image = source.at(t).copy()
             image[:labels[k].shape[0], :labels[k].shape[1]] = labels[k]
             frame[HEAD:HEAD + PANE[1], k * PANE[0]:(k + 1) * PANE[0]] = image
-            frame[HEAD + PANE[1]:, k * PANE[0]:(k + 1) * PANE[0]] = spaces[k].draw(t)
-        frame[HEAD:, PANE[0] - 2:PANE[0] + 2] = PAPER
+            if not flat:
+                frame[HEAD + PANE[1]:, k * PANE[0]:(k + 1) * PANE[0]] = spaces[k].draw(t)
+        if flat:
+            frame[HEAD + PANE[1]:] = curves.draw(t)
+        frame[HEAD:HEAD + PANE[1], PANE[0] - 2:PANE[0] + 2] = PAPER
         if "still" in spec and i == int(round((spec["still"] - begin) * FPS)):
             Image.fromarray(frame).save(out.with_suffix(".png"))
         encoder.stdin.write(frame.tobytes())

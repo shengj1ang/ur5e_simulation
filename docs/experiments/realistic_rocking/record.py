@@ -31,10 +31,10 @@ from sim_joint_compensation.kinematics import quaternion_matrix  # noqa: E402
 
 scene.WIDTH, scene.HEIGHT = 960, 720
 VIEWS = {
-    "wide": dict(distance=3.6, azimuth=math.radians(-62), elevation=math.radians(9), field=2.10),
-    "macro": dict(distance=1.3, azimuth=math.radians(-72), elevation=math.radians(7), field=0.20),
+    "wide": dict(distance=3.6, azimuth=math.radians(-55), elevation=math.radians(12), field=2.15),
+    "macro": dict(distance=1.3, azimuth=math.radians(-62), elevation=math.radians(24), field=0.30),
 }
-WIDE_CENTRE = (0.33, 0.0, 0.68)       # leaves room for the caption at the top
+WIDE_CENTRE = (0.31, 0.0, 0.60)
 
 
 def speed(real_time):
@@ -71,11 +71,11 @@ def main():
         pose = Pose()
         pose.position.x, pose.position.y, pose.position.z = target
         pose.orientation.w = 1.0
-        size = 1.6 if args.view == "wide" else 0.4
+        size = 1.6 if args.view == "wide" else 0.7
         assert spawn("rocking_target", rocking_markers.target_sdf(size), "", pose, "world").success
         speed(args.real_time)
         view = VIEWS[args.view]
-        centre = WIDE_CENTRE if args.view == "wide" else tuple(target + [0.0, 0.0, 0.016])
+        centre = WIDE_CENTRE if args.view == "wide" else tuple(target + [-0.035, 0.0, 0.0])
         sensor = scene._camera(args.view, centre, view, str(args.out / "frames"))
         answer = spawn("video_rig", '<?xml version="1.0"?><sdf version="1.6"><model name="video_rig">'
                        "<static>true</static><link name='cameras'>%s</link></model></sdf>" % sensor,
