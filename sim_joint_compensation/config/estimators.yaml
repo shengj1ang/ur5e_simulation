@@ -30,6 +30,9 @@ estimators:
     swing_damping: 0.07
     drift_position_m_s2: 0.003  # white acceleration driving each part,
     drift_angle_rad_s2: 0.006   # per square root of Hz
+    # Yaw follows a turn on the spot, so it may change faster. Opening the other
+    # angles as far shakes a base at rest from 0.6 on.
+    drift_yaw_rad_s2: 0.2
     swing_position_m_s2: 0.02
     swing_angle_rad_s2: 0.04
     vibration_hz: 5.0           # above this it is forgotten, not predicted

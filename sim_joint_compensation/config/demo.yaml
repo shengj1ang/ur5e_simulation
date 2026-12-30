@@ -1,6 +1,7 @@
 # Loaded last by demo_rocking.launch. At scale 10 the joints have to move ten
 # times as fast as they would on the real robot, so the limits meant for that
 # are widened here, and only here.
+future_tolerance_s: 0.03        # s; allows rate_hz:=100 on a slow computer
 max_joint_speed: 6.0            # rad/s; a UR5e joint can do 3.14
 max_following_error: 0.6        # rad
 max_base_acceleration: 100.0    # m/s^2

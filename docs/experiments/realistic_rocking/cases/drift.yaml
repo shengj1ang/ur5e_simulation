@@ -1,0 +1,14 @@
+# While turning, the first oscillator settings (drift 0.003 m, 0.006 rad, per s^2
+# and root Hz) could not follow the yaw. How far to open them? offline.py turn
+# says as far as one likes, but it does not see the base react to rough commands.
+seeds: [23, 41, 64]
+cases:
+  - {name: d20_drift_0.2, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_0.2.yaml}}
+  - {name: turn_d20_drift_0.2, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_0.2.yaml}}
+  - {name: still_d20_drift_0.2, motion: {degraded: true, delay_s: 0.02, scale: 0.0, duration_s: 20.0}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_0.2.yaml}}
+  - {name: d20_drift_0.6, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_0.6.yaml}}
+  - {name: turn_d20_drift_0.6, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_0.6.yaml}}
+  - {name: still_d20_drift_0.6, motion: {degraded: true, delay_s: 0.02, scale: 0.0, duration_s: 20.0}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_0.6.yaml}}
+  - {name: d20_drift_2, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_2.yaml}}
+  - {name: turn_d20_drift_2, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_2.yaml}}
+  - {name: still_d20_drift_2, motion: {degraded: true, delay_s: 0.02, scale: 0.0, duration_s: 20.0}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: drift_2.yaml}}

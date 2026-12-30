@@ -173,6 +173,8 @@ class OscillatorModel(_Kalman):
         self.zeta = float(settings["swing_damping"])
         self.drift = np.repeat([float(settings["drift_position_m_s2"]),
                                 float(settings["drift_angle_rad_s2"])], 3) ** 2
+        # Yaw is the one angle that turning on the spot changes on purpose.
+        self.drift[5] = float(settings.get("drift_yaw_rad_s2", settings["drift_angle_rad_s2"])) ** 2
         self.swing = np.repeat([float(settings["swing_position_m_s2"]),
                                 float(settings["swing_angle_rad_s2"])], 3) ** 2
         self.corner = 2 * np.pi * float(settings["vibration_hz"])

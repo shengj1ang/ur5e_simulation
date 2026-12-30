@@ -9,6 +9,7 @@ feel the arm, so nothing here can tell whether a setting is stable.
     offline.py check       # against the simulator's own numbers
     offline.py rate        # control rate against lead, oscillator
     offline.py vibration   # how much of the error is the 6.5 Hz vibration
+    offline.py turn        # rocking and turning against how fast the drift may change
     offline.py tune        # sweep on seeds the experiments do not use; about 1 min
 """
 
@@ -38,8 +39,10 @@ def load(name):
 
 
 @lru_cache(None)
-def data(seed, delay, ideal=False, vibration=True):
+def data(seed, delay, ideal=False, vibration=True, turn=False):
     config = load("rocking.yaml")
+    if turn:
+        config.update(load("rocking_turn.yaml"))
     if not vibration:
         config["pitch"]["vibration_std_rad"] = config["roll"]["vibration_std_rad"] = 0.0
     motion = rocking.generate(config, 1.0, seed)
@@ -55,9 +58,9 @@ def data(seed, delay, ideal=False, vibration=True):
     return motion.t, truth, frames
 
 
-def run(seed, delay, name, options, lead, known_delay=True, ideal=False, rate=50.0, vibration=True):
+def run(seed, delay, name, options, lead, known_delay=True, ideal=False, rate=50.0, vibration=True, turn=False):
     """RMS of the tool error, mm."""
-    t, truth, frames = data(seed, delay, ideal, vibration)
+    t, truth, frames = data(seed, delay, ideal, vibration, turn)
     clock = SampleClock(0.005, delay) if known_delay else None
     estimator = ESTIMATORS[name](options) if name else None
     samples = []
@@ -121,6 +124,17 @@ def main():
                 for shake in (True, False):
                     jobs.append(("delay %g s, %s, %s vibration" % (delay, name, "with" if shake else "without"),
                                  (23, 41, 64), (delay, name, filters.get(name), 0.02, True, False, 50.0, shake)))
+        table(jobs)
+        return
+    if sys.argv[1:] == ["turn"]:
+        jobs = [("turn %s, extrapolate 50 Hz lead 0.02" % turn, TUNING_SEEDS,
+                 (0.02, None, None, 0.02, False, False, 50.0, True, turn)) for turn in (False, True)]
+        for drift in (0.006, 0.02, 0.06, 0.2, 0.6):
+            for swing in (0.04, 0.12):
+                options = dict(osc, drift_angle_rad_s2=drift, swing_angle_rad_s2=swing)
+                for turn in (False, True):
+                    jobs.append(("turn %s, drift %g swing %g" % (turn, drift, swing), TUNING_SEEDS,
+                                 (0.02, "oscillator", options, 0.01, True, False, 100.0, True, turn)))
         table(jobs)
         return
     jobs = []

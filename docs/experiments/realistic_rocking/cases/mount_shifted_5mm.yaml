@@ -1,3 +1,4 @@
 # 5 mm off along every axis. m and rad.
 mount_xyz_m: [0.198, 0.016, 0.383]
 mount_rpy_rad: [0.0195, 0.0232, 0.0]
+future_tolerance_s: 0.03        # s
