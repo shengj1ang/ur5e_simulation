@@ -12,6 +12,7 @@ cases:
   - {name: final_d00, motion: {degraded: true, delay_s: 0.0}, method: *final}
   - {name: final_d20, motion: {degraded: true, delay_s: 0.02}, method: &final20 {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}
   - {name: final_d40, motion: {degraded: true, delay_s: 0.04}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.04, extra_config: fast.yaml}}
+  - {name: turn_locked, motion: {turn: true}}
   - {name: turn_old_ideal, motion: {turn: true}, method: {predictor: extrapolate, lead_s: 0.02}}
   - {name: turn_old_d20, motion: {degraded: true, delay_s: 0.02, turn: true}, method: {predictor: extrapolate, lead_s: 0.02}}
   - {name: turn_final_ideal, motion: {turn: true}, method: *final}

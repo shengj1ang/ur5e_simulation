@@ -20,8 +20,8 @@ mount_rpy_rad: [0.0195, 0.0232, 0.0]    # 1.12, 1.33, 0 deg; applied Z-Y-X
 # alone and does not use this.
 base_twist_frame: world
 
-# Conservative first-run values. In simulation, with data like the relay's, this
-# leaves 2.6 mm RMS instead of the 2.4 mm of the best settings.
+# Conservative first-run values. In simulation, with data like the relay's, they
+# do as well as the best settings (2.4 against 2.5 mm RMS; measured at 0.6 rad/s).
 lead_s: 0.0                     # raise in steps of 0.005 with the base at rest
 # 0.3 is too slow for turning on the spot at 0.25 rad/s: the tool falls 33 mm
 # behind and no fault says so. 0.6 is enough for that.

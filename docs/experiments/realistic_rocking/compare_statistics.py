@@ -66,6 +66,7 @@ def show(name, real, values):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")   # a Chinese Windows console defaults to GBK
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run", type=Path)
