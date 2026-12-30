@@ -23,7 +23,8 @@ def pose_angles(chain, name, turn_rad=0.0):
     """Joint angles of a named pose, checked with forward kinematics."""
     if name == "init":
         return np.array(INIT)
-    wanted = np.array(working_pose.turning_start(turn_rad) if name == "turn" else working_pose.WORKING)
+    wanted = np.array(working_pose.turning_start(turn_rad) if name == "turn" else
+                      working_pose.PARKED if name == "parked" else working_pose.WORKING)
     q = working_pose.solve(chain, wanted)
     if working_pose.conditioning(chain, q) < SIGMA_MIN:
         wanted = np.array([0.60, 0.0, wanted[2]])

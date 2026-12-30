@@ -1,6 +1,7 @@
 <?xml version="1.0"?>
 
 <robot name="robotiq_85_gripper" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="pretty_base" default="false" />
 
   <xacro:include filename="$(find sim_description)/urdf/xacro/robotiq_85_gripper.transmission.xacro" />
   
@@ -13,11 +14,13 @@
     </joint>
 
     <link name="${prefix}robotiq_85_base_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_base_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_base_link.stl"/>
@@ -50,11 +53,13 @@
     </joint>
 
     <link name="${prefix}robotiq_85_left_knuckle_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_knuckle_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_knuckle_link.stl"/>
@@ -70,11 +75,13 @@
     </link> 
 
     <link name="${prefix}robotiq_85_right_knuckle_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_knuckle_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_knuckle_link.stl"/>
@@ -102,11 +109,13 @@
     </joint>
 
     <link name="${prefix}robotiq_85_left_finger_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_finger_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_finger_link.stl"/>
@@ -122,11 +131,13 @@
     </link> 
 
     <link name="${prefix}robotiq_85_right_finger_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_finger_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_finger_link.stl"/>
@@ -160,11 +171,13 @@
     </joint>
 
     <link name="${prefix}robotiq_85_left_inner_knuckle_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_inner_knuckle_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_inner_knuckle_link.stl"/>
@@ -179,11 +192,13 @@
       </inertial>
     </link>
     <link name="${prefix}robotiq_85_right_inner_knuckle_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_inner_knuckle_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_inner_knuckle_link.stl"/>
@@ -218,11 +233,13 @@
 
 
     <link name="${prefix}robotiq_85_left_finger_tip_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_finger_tip_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_finger_tip_link.stl"/>
@@ -238,11 +255,13 @@
     </link> 
 
     <link name="${prefix}robotiq_85_right_finger_tip_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/visual/robotiq_85_finger_tip_link.dae"/>
         </geometry>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/collision/robotiq_85_finger_tip_link.stl"/>

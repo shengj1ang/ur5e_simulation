@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://ros.org/wiki/xacro">
+  <xacro:arg name="pretty_base" default="false" />
 
   <xacro:include filename="$(find sim_description)/urdf/xacro/realsense_d435.urdf.xacro" />
   <xacro:include filename="$(find sim_description)/urdf/xacro/ur.transmission.xacro" />
@@ -400,16 +401,25 @@
         </geometry>
         <origin rpy="0 0 0" xyz="-0.01 0 0" />
       </collision>
+      <xacro:if value="$(arg pretty_base)">
+      <visual>
+        <geometry>
+          <mesh filename="package://sim_description/meshes/tracked_base/gripper.dae" />
+        </geometry>
+      </visual>
+      </xacro:if>
     </link>
 
 
     <link name="robotiq_coupler">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/robotiq_85_coupler.stl" />
         </geometry>
         <material name="flat_black" />
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
           <mesh filename="package://sim_description/meshes/robotiq/robotiq_85_coupler.stl" />

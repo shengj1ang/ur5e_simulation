@@ -18,7 +18,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from sim_joint_compensation.kinematics import quaternion_matrix
 
-FINGERTIPS = np.array([0.16, 0.0, 0.0])
+FINGERTIPS = np.array([0.22, 0.0, 0.0])      # just ahead of the gripper of pretty_base, m
 FRAME = "gazebo_world"
 
 

@@ -10,7 +10,7 @@ The case file lists `seeds` (one per repeat) and `cases`, each with
   method     arguments for joint_compensation.launch (extra_config, like
              motion's replay_csv, is relative to the case file), or null: the trajectory
              controller holds the joints and the tool rides with the base
-  pose       working (default), turn or init
+  pose       working (default), parked, turn or init
 Errors are of the tool in world against where it was in the second before the
 base moved. See metrics() for the units.
 """

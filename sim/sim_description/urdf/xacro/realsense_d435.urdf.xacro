@@ -9,6 +9,7 @@ aluminum peripherial evaluation case.
 -->
 
 <robot xmlns:xacro="http://ros.org/wiki/xacro">
+  <xacro:arg name="pretty_base" default="false" />
 	<xacro:include filename="$(find sim_description)/urdf/xacro/realsense_d435.gazebo.xacro" />
   <xacro:macro name="realsense_d435" params="connected_to *origin">
     <xacro:property name="M_PI" value="3.1415926535897931" />
@@ -46,6 +47,7 @@ aluminum peripherial evaluation case.
     </joint>
     
     <link name="camera_flange_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <geometry>
           <mesh filename="package://sim_description/meshes/d435/camera_flange_link.STL" scale = "0.001 0.001 0.001" />
@@ -54,6 +56,7 @@ aluminum peripherial evaluation case.
           <color rgba="0.75294 0.75294 0.75294 1" />
         </material>
       </visual>
+      </xacro:unless>
       <collision>
         <geometry>
             <mesh filename="package://sim_description/meshes/d435/camera_flange_link.STL" scale = "0.001 0.001 0.001" />
@@ -75,6 +78,7 @@ aluminum peripherial evaluation case.
     </joint>
 
     <link name="camera_link">
+      <xacro:unless value="$(arg pretty_base)">
       <visual>
         <origin xyz="0 0 0" rpy="0 0 0"/>
         <geometry>
@@ -84,6 +88,7 @@ aluminum peripherial evaluation case.
           <color rgba="0.5 0.5 0.5 1"/>
         </material>
       </visual>
+      </xacro:unless>
       <collision>
         <origin xyz="0 0 0" rpy="0 0 0"/>
         <geometry>

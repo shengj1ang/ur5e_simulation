@@ -1,0 +1,7 @@
+# The pose in the photos of the robot: the upper arm leans back and tool0 is 0.45 m
+# ahead of the arm's base instead of 0.65. Does the result depend on the reach?
+seeds: [23, 41, 64]
+cases:
+  - {name: parked_locked, pose: parked, motion: {}, method: null}
+  - {name: parked_d20_extrapolate_0, pose: parked, motion: {degraded: true, delay_s: 0.02}, method: {predictor: extrapolate, lead_s: 0.0}}
+  - {name: parked_d20_final, pose: parked, motion: {degraded: true, delay_s: 0.02}, method: {predictor: oscillator, lead_s: 0.01, rate_hz: 100, base_delay_s: 0.02, extra_config: fast.yaml}}

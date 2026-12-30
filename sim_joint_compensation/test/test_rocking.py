@@ -12,7 +12,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
-from sim_joint_compensation import rocking  # noqa: E402
+from sim_joint_compensation import rocking, working_pose  # noqa: E402
 from sim_joint_compensation.compensator import BaseSample  # noqa: E402
 from sim_joint_compensation.degrade import Relay  # noqa: E402
 from sim_joint_compensation.estimators import (  # noqa: E402
@@ -195,6 +195,16 @@ class Estimators(unittest.TestCase):
         history = History(1)
         history.push(BaseSample(0, np.zeros(3), np.eye(3), np.zeros(3), np.zeros(3)), np.zeros(6))
         self.assertFalse(Oscillator(50).step(history, 0.02).valid)
+
+
+class WorkingPose(unittest.TestCase):
+    def test_the_gripper_is_level_and_points_ahead(self):
+        for heading in (0.0, 0.7, -2.0):
+            rotation = working_pose.tool_ahead(heading)
+            np.testing.assert_allclose(rotation @ rotation.T, np.eye(3), atol=1e-12)
+            self.assertAlmostEqual(np.linalg.det(rotation), 1.0)
+            np.testing.assert_allclose(rotation[:, 0], (np.cos(heading), np.sin(heading), 0.0), atol=1e-12)
+            np.testing.assert_allclose(rotation[:, 2], (0.0, 0.0, -1.0), atol=1e-12)
 
 
 if __name__ == "__main__":
