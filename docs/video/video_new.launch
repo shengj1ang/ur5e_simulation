@@ -1,3 +1,4 @@
+<!-- Needs commit ac56323: uses controller interfaces since removed from sim_control/. -->
 <launch>
   <!-- Headless bringup of the CURRENT workspace for camera recording.
        Modelled on docs/experiments/inertia_mapping_200hz/bench.launch: no

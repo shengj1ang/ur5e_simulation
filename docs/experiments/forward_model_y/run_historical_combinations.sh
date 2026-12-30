@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Run the historical controllers with the current six-axis gantry in a fresh world per case.
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

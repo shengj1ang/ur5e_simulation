@@ -1,3 +1,4 @@
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 """Check the normal MoveIt bringup, PID handoff, and return to MoveIt."""
 
 from pathlib import Path

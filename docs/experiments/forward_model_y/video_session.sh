@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Record every group for the comparison video inside ONE bringup.
 #
 #   video_session.sh <out dir> <condition[,condition...]> [pose] [phase_slot_ms] [groups...]

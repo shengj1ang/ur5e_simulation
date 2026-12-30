@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Recheck cells with a high pre-disturbance error. Each attempt starts a fresh world.
 set -eo pipefail
 out=${1:?experiment output}

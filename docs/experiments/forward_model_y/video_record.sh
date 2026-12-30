@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Record one side of the forward-model comparison video.
 #
 #   video_record.sh <label> <group> <condition> [pose] [phase_slot_ms]

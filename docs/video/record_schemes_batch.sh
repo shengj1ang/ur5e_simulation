@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Record every pane the three scheme comparisons need, one bringup per pane.
 #
 #   record_schemes_batch.sh <out root> [pane name ...]

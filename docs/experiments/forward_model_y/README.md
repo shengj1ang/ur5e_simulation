@@ -1,5 +1,8 @@
 # Y-axis forward model
 
+> The controller code and parameters described here were last in `sim_control/` at
+> commit `ac56323`; check it out to re-run this.
+
 Stage 1 of [docs/FORWARD_MODEL.zh-CN.md](../../FORWARD_MODEL.zh-CN.md): can a
 small model say where the gantry base will be a fraction of a second from now,
 and does it beat the explicit models already in the repository?
@@ -426,6 +429,23 @@ is left is a floor: 0.20 mm of position error at a 200 ms horizon on any one
 run. `frequency-response.csv` and the figure beside it put this measurement,
 the archive and the deployed model on the same axes; `repeatability.csv` turns
 the jitter into millimetres.
+
+## Which numbers still hold
+
+The inertial feedforward's gain was corrected in commit `0f7b36e`: it had been
+running at fitted weights (-0.75 on Y), and ran at unity from then on.
+
+* **Measured at the old gain, so not usable for how much the inertial
+  feedforward is worth, or for ranking it:** every table in
+  `results/feedforward_combinations/README.md`; the closed-loop gains in
+  `results/RESULTS.md`, `results/acceleration_v2` and `results/seed_study`; and
+  stages 4 and 5 and `rotation_gate.md` in `../multisine_xyz`. They remain good
+  for mechanism and timing.
+* **The 12.5 % and "about 10 %" of tool RMS at 5 Hz under [Results](#results)**
+  were also measured at the old gain, on the rigid mount. Do not use them as a
+  ceiling for the feedforward.
+* **Valid but small:** the unity-gain result, 14.43 -> 13.15 mm on four valid
+  pairs, sd 0.39 (`../multisine_xyz/inertia-gain-unity-pairs.csv`).
 
 ## Files
 

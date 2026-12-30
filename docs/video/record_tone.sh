@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Record one pane of the old-versus-best comparison, driven by a single tone.
 #
 #   record_tone.sh <out dir> <old|rigid|ship|best> <axis> <amplitude m> <frequency Hz> \

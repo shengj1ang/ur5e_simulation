@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 """Run a Stage 5 block: one controller mode over the whole condition grid.
 
 Stage 4's `verify_six_dof_feedforward.py` ran six stimuli against one mode and

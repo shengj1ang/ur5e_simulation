@@ -1,5 +1,8 @@
 # XYZ random-phase multisine base disturbance
 
+> The controller code and parameters described here were last in `sim_control/` at
+> commit `ac56323`; check it out to re-run this.
+
 Two things live here: the audit and baseline re-run that establish what the
 disturbance chain does today, and the verification of the XYZ multisine
 generator that replaces the single-tone one as the main waveform.

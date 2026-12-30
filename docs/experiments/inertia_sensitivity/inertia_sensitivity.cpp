@@ -1,3 +1,4 @@
+// Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 // Static equivalent along-axis offset of the inertial feedforward, and its
 // sensitivity to the model's own parameters.
 //

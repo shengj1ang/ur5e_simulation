@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 """Run a paired Y-axis estimator × residual grid on the six-axis Gazebo plant."""
 
 import argparse

@@ -1,5 +1,8 @@
 # Stage 5: a paired batch comparison of `off`, `legacy` and `six_dof`
 
+> The controller code and parameters described here were last in `sim_control/` at
+> commit `ac56323`; check it out to re-run this.
+
 Stage 4 established that the six-axis base-dynamics feedforward *runs*
 ([`six_dof_feedforward.md`](six_dof_feedforward.md)). It compared the three modes once,
 on one seed, and recorded that `six_dof` was 6.1% worse than `legacy` on the mixed

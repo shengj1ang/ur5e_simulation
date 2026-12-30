@@ -166,12 +166,6 @@ rosparam get /K_p
 rosparam get /mass_arm
 ```
 
-The deployed translational PID gains, for reference, are `K_p` 12.0 and `K_d`
-0.35 in x and y and 7.7 and 0.10 in z, all chosen against a 20 mm multisine base
-disturbance at 200 Hz base state (README §4.4). Z keeps the original gains
-because every candidate that lowered its overall error raised the transmission
-at its worst frequency.
-
 ### Change how fast the base state is published
 
 ```bash
@@ -180,9 +174,8 @@ roslaunch sim_bringup with_moveit_new.launch base_pose_update_rate:=50.0
 
 | Argument | Default | What it does |
 |---|---|---|
-| `base_pose_update_rate` | 200.0 | How often the `base_link` p3d plugin publishes `/base_pose_ground_truth`, in Hz. It feeds the world-frame pose error and the kinematic feedforward, so it sets the half-sample delay in that path: about 2.7° at 3 Hz here, against 10.8° at 50 Hz. Raising it from 50 to 200 is what cut single-tone transmission from 33 % to 16 % at 3 Hz and from 63 % to 33 % at 5 Hz (README §4.4). It was 50.0 before. |
+| `base_pose_update_rate` | 200.0 | How often the `base_link` p3d plugin publishes `/base_pose_ground_truth`, in Hz. It feeds the PID node's `N_p`/`N_d` terms, so it sets the half-sample delay in that path: about 2.7° at 3 Hz here, against 10.8° at 50 Hz. |
 | `gui` / `headless` | true / false | Overridable now; they used to be fixed `value=` and ignored whatever you passed. `gui:=false headless:=true` also drops RViz, through the derived `use_rviz`. |
-| `inertia_mapping_experiment` | false | On `pid_controller.launch`, not this one. Exposes `/use_static_inertia_mapping`, a bool that switches the inertial feedforward between the dynamic mapping and a static inertia, for paired comparisons. |
 
 `base_pose_update_rate` is a xacro argument, so it is baked in when the model is
 spawned: changing it means restarting the bringup, not just the controllers.
@@ -191,22 +184,6 @@ Confirm what you actually got rather than assuming:
 ```bash
 rostopic hz /base_pose_ground_truth
 ```
-
-### Change how the Cartesian IK behaves near a singularity
-
-`sim_control/sim_pid_control/config/sim_vel_controller.yaml` and the corresponding
-files under `sim_admittance_control` and `sim_cartesian_velocity_control`, in both
-`sim_cartesian_velocity_controller` blocks:
-
-| Parameter | Default | What it does |
-|---|---|---|
-| `ik_sigma_min` | 0.05 | The singular value at which damping starts. Higher damps earlier and more often, at the cost of tracking everywhere; 0.3 already costs 10 % of the commanded speed at a well-conditioned pose. 0 disables damping and gives you the old undamped pseudo-inverse. |
-| `ik_lambda` | 0.2 | How hard it damps once below that threshold. |
-| `max_joint_velocity` | 3.14 | Hard cap on the norm of the joint velocity, applied after the solver; this is the arm's own limit from the robot description. `<=0` disables it. It was 1.0, which never fired at a singularity but was the binding constraint on rejecting a base disturbance. |
-| `velocity_filter_cutoff` | 30.0 | Low pass on the joint velocity, which these controllers differentiate from the measured position because Gazebo's reported velocity is unusable (README §6). `<=0` turns the filter off. Also read by `sim_cartesian_state_controller`. |
-
-No rebuild; re-sync and restart. The controller prints the three values when it
-initialises, and warns (throttled) whenever it is solving near a singularity.
 
 ### Disturb the arm's base on purpose
 
@@ -224,42 +201,16 @@ Measure the end effector on `/ee_pose_ground_truth`, which is in world.
 the blind spot this disturbance exploits - see README section 4.4 for the
 numbers and what they mean.
 
-### Turn the model's position feedforward up or down
-
-`ff_gravity` and `ff_coriolis` in the `sim_cartesian_velocity_controller*` blocks
-of `sim_vel_controller.yaml`, both 1.0. They weight the `(G + C qdot)/p` offset
-the Cartesian controller adds to its position command to cancel the joint
-servos' deflection; 0 disables a term. `joint_stiffness` is the `p` and is read
-from `/gazebo_ros_control/pid_gains/<joint>/p` unless you set it, so if you
-retune the joint gains the compensation follows automatically. No rebuild;
-re-sync and restart.
-
-The simulated position controller also reads these options at load time.
-
-| Parameter | Default | What it does |
-|---|---|---|
-| `inertia_feedforward` | `true` for PID simulation, `false` in the plugin | Enable translational base-inertia compensation for a world-fixed target. The standalone Cartesian and admittance configurations use the plugin default. |
-| `base_acceleration_topic` | `/gantry/base_linear_acceleration` | Stamped `geometry_msgs/Vector3Stamped` input in the controller root frame, in m/s². |
-
-Record `/sim_cartesian_velocity_controller_sim/inertial_feedforward_state` for
-model activity, raw and bounded torque, offset, and clip counts. For paired
-measurements, keep the controller loaded and alternate delivery of the
-acceleration topic as described in README §4.4.
-
-The controller says at startup whether it is on, and says so too when it finds
-no stiffness - which is correct and not a fault when the joints are positioned
-kinematically. README section 4.4 has what it buys and what it does not.
-
 ### Change how stiff the arm is
 
 `sim/sim_bringup/config/gazebo_joint_pid_gains.yaml`, one `{p, i, d, i_clamp}`
-per joint. This is the plant, not a controller: it sets how hard the joint pushes
-to reach its commanded position, so it decides the gravity sag, the compliance
-under an external force, and whether a dynamics model has anything to feed
-forward against. The file explains how the numbers were picked and why `i` is
-zero; read it before changing them. No rebuild, but these have to be on the
-parameter server before the model spawns, so restart the whole bringup, not just
-a controller.
+per joint. It is only loaded with `joint_pid_gains:=true` on the bringup; by default
+the joints are positioned kinematically and this file does nothing. This is the
+plant, not a controller: it sets how hard the joint pushes to reach its commanded
+position, so it decides the gravity sag and the compliance under an external force.
+The file explains how the numbers were picked and why `i` is zero; read it before
+changing them. No rebuild, but these have to be on the parameter server before the
+model spawns, so restart the whole bringup, not just a controller.
 
 Two failure modes to recognise. Gains too high: the PID output saturates against
 the joint's effort limit, the derivative term can no longer damp anything, and
@@ -268,50 +219,6 @@ the arm and the gantry slam against each other at full torque - you will see
 arm sags visibly and the trajectory controller aborts on its 0.1 rad tolerance.
 Size `p` from the sag you want, `p = (gravity torque)/(sag)`, and `d = 2 J w`
 with `w = sqrt(p/J)`.
-
-Going back to the old kinematic behaviour is `joint_pid_gains:=false` on the
-bringup.
-
-### Change which frame the target is fixed in
-
-`regulate_in_world` in `sim_control/sim_pid_control/config/pid_params.yaml`. True
-(the default) carries the equilibrium into world when it arrives and regulates
-there, so the gantry moving the arm's base is an error the feedback can see.
-False regulates in `base_link`, where it cannot. No rebuild; re-sync and restart
-the controller launch. The node says which one it is doing when it starts.
-
-It needs `/base_pose_ground_truth`. If that never arrives the controller warns,
-throttled, and regulates in `base_link` instead - so a setup without it degrades
-rather than misbehaves.
-
-README section 4.4 has the measured rejection at three frequencies, and why the
-two settings are good at opposite ends of the band.
-
-### Switch the model feedforward on
-
-`A_inertia`, `A_coriolis` and `A_gravity` in
-`sim_control/sim_pid_control/config/pid_params.yaml`, 6x6 admittances that turn
-each model wrench into a velocity contribution. All zero means the law is exactly
-what it was before the model existed, which is the default; set one to a small
-diagonal to bring that term in. No rebuild; re-sync and restart the controller
-launch. The node prints which terms are on when it starts, and warns (throttled)
-if they are on while the dynamics are unusable.
-
-Before spending time tuning them, read README section 6 on why this plant has no
-dynamics for them to correct. A quick way to confirm the path is live at all:
-set `A_gravity` to 1e-4 on the diagonal and check that the arm settles about
-0.58 mm high in z, which is the published gravity wrench through that admittance
-divided by `K_p`.
-
-### Change what the dynamics controller models
-
-`sim_cartesian_dynamics_controller` in the same yaml files. `sigma_min` sets when
-it marks its messages invalid, `pinv_rcond` the relative tolerance of the
-pseudo-inverse of `J M^-1 J^T`, `gravity` the gravity vector in `root_name`, and
-`include_tip_payload` whether to fold everything bolted past `tip_name` into the
-model — leave that on, it is worth 29 % of the gravity torque here (README §4.4).
-Changing `tip_name` moves where the dynamics are evaluated and changes what counts
-as payload. No rebuild; re-sync and restart.
 
 ### Change the scene
 
@@ -600,17 +507,14 @@ Two traps worth knowing:
 | Gazebo dies at startup | `SVGA_VGPU10=0` is missing in this shell. |
 | `Unable to find uri[model://...]` | The world wants a model from Gazebo's online database. |
 | MoveIt plans but nothing moves | `arm_joint_controller` is stopped, or something else holds the joints. |
-| The arm thrashes and the gantry flies off on a Cartesian command | The arm is at or near a singularity and `ik_sigma_min` is too low for it. Check the controller's throttled singularity warning. |
+| The arm thrashes and the gantry flies off on a Cartesian command | The arm is at or near a singularity and the IK is undamped. Move it to `init` with `arm_joint_controller` first (README §6). |
 | `-J` in the spawner args changes nothing | It cannot; `gazebo_ros_control` overwrites it. Drive the arm with `arm_joint_controller` instead (README §6). |
-| `/joint_states` shows a velocity while the arm is still | Gazebo's reported joint velocities are wrong under a position interface (README §6). `ee_state`'s twist no longer uses them; `/joint_states` still does. |
+| `/joint_states` shows a velocity while the arm is still | Gazebo's reported joint velocities are wrong under a position interface (README §6). `ee_state`'s twist is affected too. |
 | One arm joint winds to its limit and sits there at full torque | Its URDF limits span more than 2*pi, which gazebo_ros_control's error calculation cannot represent. Keep the span under 2*pi (README section 6). |
 | `/joint_states` efforts are pinned at the effort limit from the first sample | The joint PID gains saturate immediately; see "Change how stiff the arm is". |
 | The gantry will not move when commanded | `gantry_velocity_controller` is not started, or its effort limit is below what it has to push. Nothing in bringup starts it; `gantry_disturbance.launch` does. |
 | The gantry drifts or spins when the arm moves | Its effort limit is below the reaction the arm can produce, so Gazebo's velocity motor loses (README section 6). |
-| The arm holds a perfect `ee_state` pose while the tool wanders the room | `ee_state` is in `base_link`. Either set `regulate_in_world: true` or measure on `/ee_pose_ground_truth` (README section 4.4). |
-| The arm drops a centimetre the moment the Cartesian controller is started | Its reference is latched from the already-sagged measurement and the servo sags again from there. `ff_gravity: 1` cancels it (README section 4.4). |
-| The model feedforward does nothing although the admittances are set | The dynamics are unusable - the arm is at a singularity (it starts at one) or `sim_cartesian_dynamics_controller` is not running. The node says so, throttled to every 5 s. |
-| The whole plugin library fails to load, `undefined symbol: ..._6HYBRIDE` | KDL declares some `static const int` members (`ChainJntToJacDotSolver::HYBRID` and friends) without defining them. Binding a reference to one — which `setRepresentation(const int&)` and `setHybridRepresentation()` do — leaves the library undefined. Copy the value into a local first. |
+| The arm holds a perfect `ee_state` pose while the tool wanders the room | `ee_state` is in `base_link`. Measure on `/ee_pose_ground_truth`; to hold the tool still in the world, use the joint-space compensation (README §4.4). |
 | The PID node never starts, no error | Its constructor blocks until TF `base_link` -> `ee_link` exists. Something has to publish it — `robot_state_publisher`, which full bringup starts and a cut-down rig may not. |
 | `Connection refused` spam from XmlRpc | Relaunched before the previous `rosmaster` finished dying. |
 | `ROS_DISTRO: unbound variable` | `set -u` in a script that sources ROS. Lift `nounset` around the `source`. |

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # The whole Stage 5 sweep: every seed block, every mode, in one command.
 #
 #   run_stage5_sweep.sh <output root> [--seeds N...] [--cases NAME...] [--modes M...]

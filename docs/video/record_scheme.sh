@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Record one pane of a control-scheme comparison, in the configuration the
 # reported experiment ran in.
 #

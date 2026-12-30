@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# The two guards this checks were removed from the controller; they need commit
+# ac56323. sim_velocity_guard now does that job from above.
 """Run CartesianVelocityController - the class the rig uses - against Gazebo.
 
 Everything else in this directory measures CartesianVelocityControllerSim,

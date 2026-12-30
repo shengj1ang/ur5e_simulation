@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Scan the rotation weight at the commanded gate, on one seed, one point at a
 # time.
 #

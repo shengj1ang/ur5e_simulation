@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Record the panes of the old-versus-best comparison, one Gazebo at a time.
 #
 #   record_tone_batch.sh [side ...]     default: ship old

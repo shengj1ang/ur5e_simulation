@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Record one run: stage the arm, spawn the camera rig, shake the base.
 #
 #   bash record.sh <label> <new|old> <axis> <amplitude_m> <frequency_hz> <seconds> [pose] [ff_gain]

@@ -1,5 +1,8 @@
 # The rotation gate: keying the six-axis increment on the command
 
+> The controller code and parameters described here were last in `sim_control/` at
+> commit `ac56323`; check it out to re-run this.
+
 ## Verdict
 
 **The gate defect is real, and fixing it does not improve tip accuracy under mixed

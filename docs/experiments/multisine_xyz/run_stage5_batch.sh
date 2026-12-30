@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Start a fresh six-axis Gazebo instance and run one Stage 5 block in it.
 #
 #   run_stage5_batch.sh <output dir> <variant> <manifest dir> [extra verify args]

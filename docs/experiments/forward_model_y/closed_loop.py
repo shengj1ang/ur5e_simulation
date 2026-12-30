@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 """Paired closed-loop trials: does a better forward model hold the tool stiller?
 
 The arm holds a world-frame point with the deployed Cartesian PID stack while

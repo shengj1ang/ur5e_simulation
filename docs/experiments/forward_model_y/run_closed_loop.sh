@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Run the paired closed-loop end-effector trials in their own isolated bringup.
 #
 #   run_closed_loop.sh <output dir> [closed_loop.py arguments...]

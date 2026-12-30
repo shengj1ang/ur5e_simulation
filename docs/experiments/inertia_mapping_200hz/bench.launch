@@ -1,3 +1,4 @@
+<!-- Needs commit ac56323: uses controller interfaces since removed from sim_control/. -->
 <launch>
   <arg name="base_pose_update_rate" default="200.0"/>
   <arg name="model" default="$(find sim_description)/urdf/xacro/main.xacro"/>

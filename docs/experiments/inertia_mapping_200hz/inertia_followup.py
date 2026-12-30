@@ -1,3 +1,4 @@
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 """Isolate the effect of inertial feedforward under the tuned Y gains."""
 
 import csv

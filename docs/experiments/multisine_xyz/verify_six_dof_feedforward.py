@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 """Run the Stage 4 cases with one controller mode on a fresh Gazebo plant."""
 import argparse
 from collections import Counter

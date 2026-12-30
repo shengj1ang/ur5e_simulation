@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 # Start a fresh six-axis Gazebo instance for each selected compensation mode.
 set -eo pipefail
 source /opt/ros/noetic/setup.bash

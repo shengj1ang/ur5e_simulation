@@ -1,3 +1,4 @@
+<!-- Needs commit ac56323: uses controller interfaces since removed from sim_control/. -->
 <!-- Bringup for the closed-loop end-effector comparison.
 
      Unlike collect.launch, this one DOES start the Cartesian PID stack: the

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 """Run paired world-hold disturbance trials in one isolated Gazebo bringup."""
 
 import argparse

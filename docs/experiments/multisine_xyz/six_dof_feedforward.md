@@ -1,5 +1,8 @@
 # Six-axis base dynamics feedforward
 
+> The controller code and parameters described here were last in `sim_control/` at
+> commit `ac56323`; check it out to re-run this.
+
 The simulated Cartesian controller selects `off`, `legacy` or `six_dof` via
 `base_feedforward_mode`. The default remains `legacy`. The mode controls
 the base inertial offset. The arm's own fixed-base gravity and Coriolis
@@ -82,7 +85,7 @@ the joint reference before and after the arm's fixed-base feedforward,
 the final joint command, and the reason for gating.
 
 The kinematics and wrench code is in
-[`base_inertial_math.h`](../../../sim_control/sim_cartesian_velocity_control/include/sim_cartesian_velocity_control/base_inertial_math.h).
+`base_inertial_math.h`.
 The mode and torque composition are in
 [`cartesian_velocity_controller.cpp`](../../../sim_control/sim_cartesian_velocity_control/src/cartesian_velocity_controller.cpp).
 

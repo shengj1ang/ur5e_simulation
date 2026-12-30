@@ -1,3 +1,4 @@
+# Needs commit ac56323: uses controller interfaces since removed from sim_control/.
 """Screen and validate translational PID gains without restarting Gazebo or the joint controller."""
 
 from itertools import product
