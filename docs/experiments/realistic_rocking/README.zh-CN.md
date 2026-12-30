@@ -128,6 +128,8 @@ roslaunch sim_joint_compensation demo_rocking.launch scale:=10 compensate:=true 
 
 两个视频下方都是末端偏移的三维轨迹（x、y、z，相对静止位置）：亮线是最近 3 s，淡线是之前的全部，灰线是地面投影。录像用相机传感器按仿真时间出帧，物理放慢到 0.2 倍速，画面与轨迹同步且无丢帧。放慢后计算延迟的影响变小，所以录制时的误差比正式实验略小；**片尾的实机幅度数字用的是正式实验的均值**。重录：`record_all.sh <输出目录>`，再对 [`video/`](video/) 下两个 json 各运行一次 `assemble.py`（要先改 json 里的路径）。
 
+同一目录里的 `x10_2d.mp4` 和 `x1_2d.mp4`（各 43 s）是同一批画面的二维版，底部是末端偏差和底盘俯仰随时间的曲线；合成它们的 `assemble.py` 和 json 在提交 `ed7e162` 里。
+
 ## 4. 实验结果
 
 每个配置 3 次，每次 60 s（转弯 14 s），种子 23、41、64；数字是均值（最小–最大）。逐轴误差、姿态和每次试验的原始指标在 [`results/`](results/)，用 `table.py results/<名字> --full` 查看。
